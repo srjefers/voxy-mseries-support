@@ -1207,6 +1207,7 @@ pipeline, disabling shaders!`, `loc=-1` or `vx fog cap FAILED`.
 | `VOXY_BAKE_SAMPLER_LINEAR=1` | The linear bake sampler |
 | `VOXY_VX_SKY_FLOOR_UNDERWATER=skip` or `=1` | The old water floor |
 | `VOXY_VX_FOG_CAP=0` | Turns off the fog cap |
+| `VOXY_VX_FOG_CAP=1` | The far LOD a little darker than Sodium at noon, from the border on (the cap where it was before, H23) |
 
 **Notes.** Known, not failures: LOD leaves look solid, and at Render Distance 32
 the Sodium ring from 256 to 512 blocks gets no shadows, because BSL's *Shadow Distance*
