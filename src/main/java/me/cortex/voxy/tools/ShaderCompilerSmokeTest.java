@@ -328,6 +328,9 @@ public final class ShaderCompilerSmokeTest {
         translucentContract.put("VOXY_TRANS_NEAR_CULL_RADIAL", "");
         translucentContract.put("VOXY_TRANS_NEAR_CULL_MASKED", "");
         translucentContract.put("VOXY_TRANS_NEAR_CULL_GHOST", "");
+        // H23 staircase cut (default on with the ghost; VOXY_TRANS_STAIR_CUT=0 drops it, compiled below too).
+        Map<String, String> translucentContractNoStair = new java.util.LinkedHashMap<>(translucentContract);
+        translucentContract.put("VOXY_TRANS_STAIR_CUT", "");
 
         java.util.List<MdicLayer> out = new java.util.ArrayList<>();
         // No shader pack: env fog on, LOD brightness compensation on leaf models only (H4).
@@ -346,6 +349,8 @@ public final class ShaderCompilerSmokeTest {
         // Contract pack (BSL): both layers go through the material g-buffer emitter.
         out.add(new MdicLayer("contract pack, opaque", with(opaque, "PATCHED_SHADER", "", "VOXY_VX_GBUFFER", ""), true, true, true));
         out.add(new MdicLayer("contract pack, translucent", with(translucentContract, "PATCHED_SHADER", "", "VOXY_VX_GBUFFER", ""), false, true, true));
+        out.add(new MdicLayer("contract pack, VOXY_TRANS_STAIR_CUT=0, translucent",
+                with(translucentContractNoStair, "PATCHED_SHADER", "", "VOXY_VX_GBUFFER", ""), false, true, true));
         // Contract pack with VOXY_VX_MATERIAL_OPAQUE=0: opaque back on the plain path.
         out.add(new MdicLayer("contract pack, VOXY_VX_MATERIAL_OPAQUE=0, opaque", opaque, true, false, true));
         // Contract pack with VOXY_VX_MATERIAL=0: neither layer patched, near-cull kept.

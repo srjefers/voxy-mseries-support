@@ -114,6 +114,54 @@ public class ChunkBoundRenderer {
                 && me.cortex.voxy.client.core.util.IrisUtil.vxContractActive();
     }
 
+    /** Kill switch for the H23 staircase cut (default ON on Metal under the vx contract). */
+    private static final boolean STAIR_CUT = !"0".equals(
+            String.valueOf(System.getenv("VOXY_TRANS_STAIR_CUT")).trim());
+
+    /**
+     * H23 staircase cut (Metal, vx contract). Sodium draws a section when its nearest point is inside
+     * its cylinder, so its water ends in a staircase of whole sections from the render distance out to
+     * ~22 blocks past it. The translucent near-cull stops at the render distance (FULLRING), and past
+     * it the LOD water stayed under Sodium's water in the staircase: two waters, a bright line on the
+     * sea along the vanilla border with BSL (+1.2 to +2.3 L*); in staircase sections with opaque
+     * blocks (kelp) the depth-bound test discarded the LOD water without its depth, so the resolve's
+     * sky-light floor lit the LOD seafloor below like dry land (pale wedges).
+     *
+     * The cut needs to know which sections Sodium drew, not just whether a pixel is covered: the mask
+     * keeps no depth for translucent-only sections, and past the border a ray can cross one Sodium box
+     * and hit LOD water tens of blocks further out with the camera low over the sea. So this renderer
+     * also keeps one bit per drawn section (the same resident sets and the same shouldRender cylinder
+     * test as the mask, this frame's camera and radius), world-anchored and wrapped, and quads.frag
+     * looks up the section its LOD water fragment lies in: past the near-cull radius, LOD water inside
+     * a section Sodium drew leaves the same zero-alpha ghost as the near-cull (depth kept, colour not).
+     * Same conditions as the ghost near-cull it extends. VOXY_TRANS_STAIR_CUT=0 reverts. Read once per
+     * renderer and per MDIC pipeline build; a pack change rebuilds both.
+     */
+    public static boolean stairCutActive() {
+        if (!STAIR_CUT || RenderBackendFactory.get().getType()
+                == me.cortex.voxy.client.core.gpu.BackendType.OPENGL) return false;
+        if ("1".equals(System.getenv("VOXY_NO_DEPTH_BOUND"))) return false;
+        String nc = System.getenv("VOXY_TRANS_NEAR_CULL");
+        return (nc == null || !"0".equals(nc.trim()))
+                && !"0".equals(System.getenv("VOXY_TRANS_NEAR_CULL_MASKED"))
+                && !"0".equals(System.getenv("VOXY_TRANS_NEAR_CULL_GHOST"))
+                && me.cortex.voxy.client.core.util.IrisUtil.vxContractActive();
+    }
+
+    /**
+     * Staircase bit map: x and z wrap at 128 sections, y at 64. Sodium's cylinder spans at most
+     * 2 * 32 + 3 sections across at render distance 32, so two drawn sections never share an x/z slot;
+     * vanilla dimensions are at most 24 sections tall, so y never aliases either (a datapack world over
+     * 1024 blocks tall could alias two sections 64 apart in one column). Bit index =
+     * (y & 63) << 14 | (z & 127) << 7 | (x & 127); quads.frag computes the same index.
+     * 2^20 bits = 32768 words = 128 KiB per viewport.
+     */
+    public static final int STAIR_WORDS = (128 * 128 * 64) >>> 5;
+    private final boolean stairActive = stairCutActive();
+    private final int[] stairScratch = this.stairActive ? new int[STAIR_WORDS] : null;
+    private int stairDrawn;
+    private boolean stairLogged;
+
     /**
      * One heap-compact instance set: pos→idx map, idx→pos mirror, and the
      * GPU-side ivec2 position buffer the outline shader reads. The primary
@@ -478,6 +526,11 @@ public class ChunkBoundRenderer {
                     ? "when Sodium lists them (at once if it presents them in their upload frame, else at its"
                             + " next render-list build); VOXY_BOUND_ADD_DEFER=0 reverts"
                     : "in their upload frame (Round 23 order, VOXY_BOUND_ADD_DEFER=0)"));
+            Logger.info(this.stairActive
+                    ? "[Metal-LODTEST] bound-mask staircase map ON (one bit per section Sodium draws, same sets"
+                            + " and cylinder as the mask, for the H23 staircase cut); VOXY_TRANS_STAIR_CUT=0 reverts"
+                    : "[Metal-LODTEST] bound-mask staircase map OFF (VOXY_TRANS_STAIR_CUT=0, no vx-contract pack,"
+                            + " or the ghost near-cull it extends is off)");
         }
 
         String vert = ShaderLoader.parse("voxy:chunkoutline/outline.vsh");
@@ -746,12 +799,15 @@ public class ChunkBoundRenderer {
         if (this.splitLogCountdown-- <= 0) {
             this.splitLogCountdown = 600; // ~10s at 60fps
             Logger.info("[Metal-LODTEST] bound-mask split counts: opaque=" + count
-                    + " transOnly=" + epsCount);
+                    + " transOnly=" + epsCount + (this.stairActive ? " staircaseMapDrawn=" + this.stairDrawn : ""));
         }
         float maskRadius = this.metalMaskRadius();
         this.uploadSceneUniform(this.uniformBuffer, viewport, true, count, maskRadius);
         if (epsCount > 0) {
             this.uploadSceneUniform(this.epsUniformBuffer, viewport, true, epsCount, maskRadius);
+        }
+        if (this.stairActive) {
+            this.updateStairMap(viewport, maskRadius, false);
         }
 
         try (RenderEncoder encoder = backend.beginRenderPass(boundDepthPass(viewport))) {
@@ -792,6 +848,124 @@ public class ChunkBoundRenderer {
             // no draws — the CLEAR load action does the fill
         }
         exportBoundMaskMetal(viewport, RenderBackendFactory.get());
+        if (this.stairActive) {
+            // an empty mask means no section is drawn: the staircase cut must not bite either
+            this.updateStairMap(viewport, 0f, true);
+        }
+    }
+
+    /**
+     * H23 staircase map (see {@link #stairCutActive}): rebuilds one bit per section the mask draws this
+     * frame and uploads the words that changed since the viewport's last upload. "Drawn" is the mask's
+     * own test: a resident section (both instance sets, deferred adds excluded exactly as the draw
+     * excludes them) that passes outline.vsh's shouldRender with this frame's camera and radius —
+     * the same integer corner pick with the 1-block pad, the same float compare. Sodium's
+     * OcclusionCuller.isWithinRenderDistance is the test both mirror (H14).
+     *
+     * @param empty clear every bit (the mask was cleared, nothing is drawn)
+     */
+    private void updateStairMap(Viewport<?> viewport, float radius, boolean empty) {
+        int[] bits = this.stairScratch;
+        java.util.Arrays.fill(bits, 0);
+        int drawn = 0;
+        if (!empty) {
+            // uploadSceneUniform's camera split: section origin & ~31, offset inside it as floats
+            int sx = net.minecraft.util.Mth.floor(viewport.cameraX) & ~31;
+            int sy = net.minecraft.util.Mth.floor(viewport.cameraY) & ~31;
+            int sz = net.minecraft.util.Mth.floor(viewport.cameraZ) & ~31;
+            float nx = (float) (viewport.cameraX - sx);
+            float ny = (float) (viewport.cameraY - sy);
+            float nz = (float) (viewport.cameraZ - sz);
+            drawn += markStairSections(this.primary, bits, sx, sy, sz, nx, ny, nz, radius);
+            if (this.epsSet != null) {
+                drawn += markStairSections(this.epsSet, bits, sx, sy, sz, nx, ny, nz, radius);
+            }
+        }
+        this.stairDrawn = drawn;
+
+        var buf = viewport.metalStairBitsBuffer;
+        int[] up = viewport.metalStairBitsUploaded;
+        boolean full = false;
+        if (buf == null || up == null || up.length != STAIR_WORDS) {
+            if (buf != null) buf.free();
+            buf = RenderBackendFactory.get().createBuffer(STAIR_WORDS * 4L);
+            up = new int[STAIR_WORDS];
+            viewport.metalStairBitsBuffer = buf;
+            viewport.metalStairBitsUploaded = up;
+            full = true; // a new buffer's contents are undefined
+        }
+        int runs = 0;
+        int i = 0;
+        while (i < STAIR_WORDS) {
+            if (!full && bits[i] == up[i]) {
+                i++;
+                continue;
+            }
+            int start = i;
+            while (i < STAIR_WORDS && (full || bits[i] != up[i])) i++;
+            long ptr = UploadStream.INSTANCE.upload(buf, 4L * start, 4L * (i - start));
+            for (int k = start; k < i; k++) {
+                MemoryUtil.memPutInt(ptr + 4L * (k - start), bits[k]);
+                up[k] = bits[k];
+            }
+            runs++;
+        }
+        if (runs > 0) {
+            UploadStream.INSTANCE.commit();
+        }
+        if (!this.stairLogged && drawn > 0) {
+            this.stairLogged = true;
+            Logger.info("[Metal-LODTEST] bound-mask staircase map first fill: " + drawn + " sections drawn (radius "
+                    + radius + " blocks)");
+        }
+    }
+
+    private static int markStairSections(InstanceSet set, int[] bits, int sx, int sy, int sz,
+                                         float nx, float ny, float nz, float radius) {
+        float r2 = radius * radius;
+        int n = 0;
+        var it = set.chunk2idx.keySet().iterator();
+        while (it.hasNext()) {
+            long pos = it.nextLong();
+            int x = net.minecraft.core.SectionPos.x(pos);
+            int y = net.minecraft.core.SectionPos.y(pos);
+            int z = net.minecraft.core.SectionPos.z(pos);
+            // outline.vsh shouldRender: integer nearest corner with the 1-block pad, then the camera offset
+            float cx = stairCorner(x * 16 - sx) - nx;
+            float cy = stairCorner(y * 16 - sy) - ny;
+            float cz = stairCorner(z * 16 - sz) - nz;
+            if (!(cx * cx + cz * cz < r2 && Math.abs(cy) < radius)) continue;
+            int idx = ((y & 63) << 14) | ((z & 127) << 7) | (x & 127);
+            bits[idx >>> 5] |= 1 << (idx & 31);
+            n++;
+        }
+        return n;
+    }
+
+    /**
+     * The viewport's staircase map for MDIC's translucent draw. Normally {@link #renderMetal} or
+     * {@link #clearMetal} filled it earlier this frame. If neither ran yet, an all-zero map (nothing
+     * drawn, the cut never bites), so the shader never reads an unbound buffer. Called inside the LOD
+     * render pass, so no UploadStream copy here: the new Shared-storage buffer is zeroed through its
+     * CPU mapping, before any GPU work uses it.
+     */
+    public static me.cortex.voxy.client.core.gpu.IGpuBuffer stairMapFor(Viewport<?> viewport) {
+        if (viewport.metalStairBitsBuffer == null || viewport.metalStairBitsUploaded == null) {
+            var buf = RenderBackendFactory.get().createBuffer(STAIR_WORDS * 4L);
+            if (buf instanceof me.cortex.voxy.client.core.metal.MetalBuffer mb && mb.getContentsPtr() != 0) {
+                MemoryUtil.memSet(mb.getContentsPtr(), 0, STAIR_WORDS * 4L);
+            }
+            if (viewport.metalStairBitsBuffer != null) viewport.metalStairBitsBuffer.free();
+            viewport.metalStairBitsBuffer = buf;
+            viewport.metalStairBitsUploaded = new int[STAIR_WORDS];
+        }
+        return viewport.metalStairBitsBuffer;
+    }
+
+    /** outline.vsh: mix(mix(0, c - 1, c - 1 > 0), c + 17, c + 17 < 0) for one axis. */
+    private static int stairCorner(int c) {
+        if (c + 17 < 0) return c + 17;
+        return c - 1 > 0 ? c - 1 : 0;
     }
 
     /**

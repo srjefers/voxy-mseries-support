@@ -53,10 +53,27 @@ import java.util.Locale;
  * VOXY_VX_FOG_CAP_XZ=0 restores the old 3D hard clamp (text byte-identical),
  * VOXY_VX_FOG_KNEE tunes W (multiple of the cap distance, default 1.0, 0 =
  * hard horizontal clamp).
+ *
+ * 2026-11-28 H23 follow-up (the darker far LOD that still drew the circle
+ * top-down at noon; H23/agua-* blocks 4-7, against Sodium at RD 32, BSL
+ * FOG_DENSITY_LOD 1.0 and 0.25, noon/low sun/rain/night): a cap starting at
+ * the border keeps the LOD from 296 to 640 blocks under the pack's fog in
+ * every light, up to 8.5 L* darker at noon top-down (5.5 at density 0.25),
+ * while its rain protection had become small (from 640 to 1200 blocks, 1.0 L*
+ * against no cap at density 1.0). A wider knee only scales that down (W =
+ * 8*far: still -1.0 at 512-640). Starting the cap one render distance past
+ * the border instead (default multiple 2.0, W = 1*cap) leaves the LOD there
+ * at the pack's own fog (<= 0.2 L* against RD 32 up to 640 blocks, in all
+ * four lights and both densities), matches RD 32 beyond (ΔE00 0.0 at
+ * 640-1200: RD 32's own cap is the same curve) and still stops rain/night fog,
+ * at 4*far. VOXY_VX_FOG_CAP=1 restores the cap at the border. The 3D clamp
+ * (VOXY_VX_FOG_CAP_XZ=0) keeps its old default of 1.0, so that switch still
+ * gives the old text byte for byte.
  */
 public final class VxFogCap {
-    private static final float CAP_F = parseEnvF("VOXY_VX_FOG_CAP", 1.0f);
     private static final boolean XZ = !"0".equals(System.getenv("VOXY_VX_FOG_CAP_XZ"));
+    /** Where the cap starts, as a multiple of the border (far / uVxRingCull). Declared after XZ: it reads it. */
+    private static final float CAP_F = parseEnvF("VOXY_VX_FOG_CAP", XZ ? 2.0f : 1.0f);
     private static final float KNEE = Math.max(parseEnvF("VOXY_VX_FOG_KNEE", 1.0f), 0f);
     private static boolean loggedApply, loggedMiss;
 

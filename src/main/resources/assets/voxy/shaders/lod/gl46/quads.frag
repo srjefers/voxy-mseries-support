@@ -70,6 +70,15 @@ layout(location = 2) in float voxyFogDist;
 #if defined(VOXY_TRANS_NEAR_CULL) && defined(VOXY_TRANS_NEAR_CULL_XZ)
 layout(location = 3) in vec2 voxyCamRelXZ;
 #endif
+// H23 staircase cut (Metal, vx contract; see ChunkBoundRenderer.stairCutActive): the fragment's
+// position in the baseSectionPos-anchored frame, and one bit per 16³ section Sodium draws this
+// frame (world-anchored, x/z wrapped at 128 sections, y at 64). Binding 10: 9 is the bound mask.
+#ifdef VOXY_TRANS_STAIR_CUT
+layout(location = 4) in vec3 voxyStairPos;
+layout(binding = 10, std430) readonly restrict buffer VoxyStairMap {
+    uint voxyStairBits[];
+};
+#endif
 
 #ifdef DEBUG_RENDER
 layout(location = 7) in flat uint quadDebug;
@@ -285,6 +294,43 @@ void main() {
         return;
 #endif
     }
+#if defined(VOXY_TRANS_STAIR_CUT) && defined(VOXY_TRANS_NEAR_CULL_GHOST)
+    // H23 staircase cut (VOXY_TRANS_STAIR_CUT=0 reverts). Sodium draws whole 16³ sections whose
+    // nearest point lies inside its cylinder, so its water reaches ~22 blocks past the near-cull
+    // radius in a staircase. There the LOD water stayed under Sodium's water: two waters, a bright
+    // line on the sea along the vanilla border; and in staircase sections with opaque blocks (kelp)
+    // the depth-bound test below discarded the LOD water with its depth, so the resolve's sky-light
+    // floor lit the LOD seafloor under Sodium's water like dry land (pale wedges). Coverage cannot
+    // decide it past the radius: a covered pixel says Sodium drew something along the ray, not that
+    // it drew this fragment's section — from a camera low over the sea a ray crosses the top of a
+    // Sodium section and hits LOD water tens of blocks further out. So look the section up: the
+    // fragment's position, a quarter block into the voxel its face belongs to (faces lie on the
+    // voxel's boundary; normal axis = face >> 1: 0 y, 1 z, 2 x; face & 1 = positive side), then
+    // ChunkBoundRenderer's bit for that section, set when the mask draws it this frame (Sodium's
+    // sets and cylinder). Drawn -> Sodium's water is here: the same zero-alpha ghost as inside the
+    // radius (colour suppressed, depth kept for the sky-light floor), before the bound test.
+    else if (voxyLodParams2.x > 0.0) {
+        uint voxyStairFace = getFace();
+        uint voxyStairAxis = voxyStairFace >> 1u;
+        float voxyStairSign = ((voxyStairFace & 1u) == 1u) ? 1.0 : -1.0;
+        vec3 voxyStairNormal = (voxyStairAxis == 0u) ? vec3(0.0, voxyStairSign, 0.0)
+                             : ((voxyStairAxis == 1u) ? vec3(0.0, 0.0, voxyStairSign) : vec3(voxyStairSign, 0.0, 0.0));
+        // baseSectionPos counts 32-block LOD sections: * 2 gives the 16-block section of the anchor
+        ivec3 voxyStairSec = baseSectionPos * 2 + ivec3(floor((voxyStairPos - 0.25 * voxyStairNormal) / 16.0));
+        uint voxyStairIdx = (uint(voxyStairSec.y & 63) << 14u) | (uint(voxyStairSec.z & 127) << 7u)
+                          | uint(voxyStairSec.x & 127);
+        if (((voxyStairBits[voxyStairIdx >> 5u] >> (voxyStairIdx & 31u)) & 1u) != 0u) {
+    #ifdef PATCHED_SHADER
+            voxy_emitFragment(VoxyFragmentParameters(
+                    vec4(0.0), vec2(0.0), vec2(0.0), 0u, 0u,
+                    vec2(8.0/256.0), vec4(1.0), 0u));
+    #else
+            outColour = vec4(0.0);
+    #endif
+            return;
+        }
+    }
+#endif
 #endif
 
 #if defined(TRANSLUCENT) && defined(VOXY_LOD_WATER_DEBUG)

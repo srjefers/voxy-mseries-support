@@ -70,6 +70,8 @@ public class MDICSectionRenderer extends AbstractSectionRenderer<MDICViewport, B
     private final Shader translucentTerrainShader;
     private final me.cortex.voxy.client.core.gpu.IGpuPipeline terrainPipeline;
     private final me.cortex.voxy.client.core.gpu.IGpuPipeline translucentTerrainPipeline;
+    /** H23: the translucent pipeline was built with VOXY_TRANS_STAIR_CUT (binds the staircase map at 10). */
+    private boolean stairCutCompiled;
     private final int terrainProgram;
     private final int translucentTerrainProgram;
     /**
@@ -660,6 +662,20 @@ public class MDICSectionRenderer extends AbstractSectionRenderer<MDICViewport, B
                                     + "(culled LOD water keeps its depth write; floors under "
                                     + "real MC water get the seafloor dim); "
                                     + "VOXY_TRANS_NEAR_CULL_GHOST=0 reverts");
+                            // H23 staircase cut: past the near-cull radius, LOD water inside a
+                            // section Sodium drew (ChunkBoundRenderer's staircase map) leaves the
+                            // same ghost — Sodium's water is there. See
+                            // ChunkBoundRenderer.stairCutActive and quads.frag.
+                            if (me.cortex.voxy.client.core.rendering.ChunkBoundRenderer.stairCutActive()) {
+                                translucentDefines.put("VOXY_TRANS_STAIR_CUT", "");
+                                this.stairCutCompiled = true;
+                                Logger.info("[Metal-LODTEST] trans stair cut ON (past the near-cull radius,"
+                                        + " LOD water inside a section Sodium drew leaves the ghost:"
+                                        + " no double water or pale seafloor in its section staircase,"
+                                        + " H23); VOXY_TRANS_STAIR_CUT=0 reverts");
+                            } else {
+                                Logger.info("[Metal-LODTEST] trans stair cut OFF (VOXY_TRANS_STAIR_CUT=0 or VOXY_NO_DEPTH_BOUND=1)");
+                            }
                         }
                     }
                     Logger.info("[Metal-LODTEST] translucent near-cull ON (vx contract: no LOD water "
@@ -1340,6 +1356,12 @@ public class MDICSectionRenderer extends AbstractSectionRenderer<MDICViewport, B
         // format textures read zeros through texture2d<float> declarations).
         if (viewport.metalBoundReadBuffer != null) {
             encoder.setBuffer(9, viewport.metalBoundReadBuffer, 0);
+        }
+        // Buffer binding 10 — H23 staircase map (one bit per section Sodium draws, written by
+        // ChunkBoundRenderer this frame), read only by the translucent quads.frag under
+        // VOXY_TRANS_STAIR_CUT.
+        if (this.stairCutCompiled && pipeline == this.translucentTerrainPipeline) {
+            encoder.setBuffer(10, me.cortex.voxy.client.core.rendering.ChunkBoundRenderer.stairMapFor(viewport), 0);
         }
 
         encoder.bindIndexBuffer(me.cortex.voxy.client.core.rendering.util.SharedIndexBuffer.INSTANCE.getBuffer(),
