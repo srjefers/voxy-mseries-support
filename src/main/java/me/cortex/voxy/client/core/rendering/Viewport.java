@@ -32,6 +32,15 @@ public abstract class Viewport <A extends Viewport<A>> {
      * width*height floats. Owned/resized by ChunkBoundRenderer; null on GL.
      */
     public me.cortex.voxy.client.core.gpu.IGpuBuffer metalBoundReadBuffer;
+    /**
+     * Metal only (H23 staircase cut): one bit per 16³ section Sodium draws this frame for this
+     * viewport's camera, world-anchored and wrapped (x, z mod 128, y mod 64), read by quads.frag's
+     * VOXY_TRANS_STAIR_CUT. {@link #metalStairBitsUploaded} is the CPU copy of what the buffer
+     * holds, so a frame uploads only the words that changed. Owned/written by ChunkBoundRenderer;
+     * null on GL and while the cut is off.
+     */
+    public me.cortex.voxy.client.core.gpu.IGpuBuffer metalStairBitsBuffer;
+    public int[] metalStairBitsUploaded;
 
     private static final Field planesField;
     static {
@@ -91,6 +100,11 @@ public abstract class Viewport <A extends Viewport<A>> {
         if (this.metalBoundReadBuffer != null) {
             this.metalBoundReadBuffer.free();
             this.metalBoundReadBuffer = null;
+        }
+        if (this.metalStairBitsBuffer != null) {
+            this.metalStairBitsBuffer.free();
+            this.metalStairBitsBuffer = null;
+            this.metalStairBitsUploaded = null;
         }
     }
 

@@ -79,6 +79,12 @@ layout(location = 2) out float voxyFogDist;
 #if defined(VOXY_TRANS_NEAR_CULL) && defined(VOXY_TRANS_NEAR_CULL_XZ)
 layout(location = 3) out vec2 voxyCamRelXZ;
 #endif
+// H23 staircase cut (Metal, vx contract): the corner in the baseSectionPos-anchored frame
+// (world = baseSectionPos*32 + this), linear across the quad, so quads.frag can find the 16³
+// section each LOD water fragment lies in.
+#ifdef VOXY_TRANS_STAIR_CUT
+layout(location = 4) out vec3 voxyStairPos;
+#endif
 
 vec2 taaShift();
 
@@ -130,6 +136,9 @@ void main() {
     voxyFogDist = length(cornerPoint - cameraSubPos);
     #if defined(VOXY_TRANS_NEAR_CULL) && defined(VOXY_TRANS_NEAR_CULL_XZ)
     voxyCamRelXZ = cornerPoint.xz - cameraSubPos.xz;
+    #endif
+    #ifdef VOXY_TRANS_STAIR_CUT
+    voxyStairPos = cornerPoint;
     #endif
     #endif
 

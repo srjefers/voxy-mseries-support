@@ -1200,6 +1200,7 @@ pipeline, disabling shaders!`, `loc=-1` or `vx fog cap FAILED`.
 | `VOXY_VX_ICE_TRANSLUCENT=0` | Dull far LOD ice with no sun glints |
 | `VOXY_VX_FOG_CAP_XZ=0` | A circle at the Render Distance border, LOD side darker (H23) |
 | `VOXY_TRANS_NEAR_CULL_FULLRING=0` | A bright ring on the sea just inside the border (H23) |
+| `VOXY_TRANS_STAIR_CUT=0` | A thin bright line on the sea just past the border, pale wedges where kelp reaches the surface (H23) |
 | `VOXY_LOD_MIP_DISCARD=0` | Turns off mip-aware cutout discard |
 | `VOXY_LOD_PLANT_EDGEFADE=0` | Turns off the plant edge-on fade |
 | `VOXY_LOD_PLANT_CROSS=0` | Turns off the plant cross bake |
