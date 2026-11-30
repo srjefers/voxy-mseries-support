@@ -417,11 +417,13 @@ Seen during the on-device test campaigns for 0.2.8-alpha-metal.1 and .2 (details
 
 The next phase tests this port together with other mods:
 
-- **terrain generation mods**, such as Tellus, Tectonic and Terraform, among
-  others: far terrain that does not look like vanilla's;
+- **terrain generation mods**, such as Tectonic, Terralith, Biomes O' Plenty,
+  Big Globe and Tellus: far terrain that does not look like vanilla's;
 - **shader packs** beyond BSL, for example Luster, a shader pack made for Macs
   ([#19](https://github.com/srjefers/voxy-mseries-support/issues/19)).
 
+Results so far, mod by mod, are in [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md);
+progress is posted in [#13](https://github.com/srjefers/voxy-mseries-support/issues/13).
 Reports with these mods are welcome; use the
 [test report form](https://github.com/srjefers/voxy-mseries-support/issues/new?template=test-report.yml)
 and name the mods and versions.
@@ -434,6 +436,8 @@ and name the mods and versions.
   journey: every milestone, bug, root cause, and fix that got this working.
 - [`docs/testing/README.md`](docs/testing/README.md) — how to test the mod on
   your Mac and report results; helper scripts are in `scripts/testing/`.
+- [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md) — which mods and shader
+  packs have been tried with this port, and how they did.
 - [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) — building, running,
   debugging workflow, log markers, and contribution conventions.
 - [`docs/LOD-FLICKER-INVESTIGATION.md`](docs/LOD-FLICKER-INVESTIGATION.md) —
