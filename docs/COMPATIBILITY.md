@@ -7,7 +7,7 @@ updated after each test session. Progress and discussion are in
 A mod that is not listed has not been tried yet. It may well work: Voxy builds its far terrain (LODs) from
 the blocks and block models in the world, whatever generated them.
 
-Last updated: 2026-11-30.
+Last updated: 2026-12-01.
 
 ## Status marks
 
@@ -23,9 +23,10 @@ player in an issue, or a **static check** of the jars without running the game.
 
 ## How mods are tested
 
-- Apple M4 Max (48 GB), macOS 26, the official Minecraft launcher with its Java 21.
-- Minecraft 1.21.11, Fabric Loader 0.18.2, Fabric API 0.140.0+1.21.11, Sodium `mc1.21.11-0.8.1`, Voxy
-  `0.2.8-alpha-metal.2`. Minecraft's render distance is 16. No shader pack, unless a row says so.
+- Apple M4 Max (48 GB), macOS 27, the official Minecraft launcher with its Java 21.
+- Minecraft 1.21.11, Fabric Loader 0.18.2 (0.18.6 in runs with C2ME), Fabric API 0.140.0+1.21.11, Sodium
+  `mc1.21.11-0.8.1`, Voxy `0.2.8-alpha-metal.2`, Chunky 1.4.55 and JourneyMap 6.0.0 for the map.
+  Minecraft's render distance is 16. No shader pack, unless a row says so.
 - Each mod gets its own launcher installation and a new world with the same seed as the vanilla reference
   world, so differences come from the mod.
 - World generation speed-ups are tested along the way, each time in a new world with the same seed: C2ME
@@ -48,9 +49,9 @@ The steps:
 
 | Mod | Version tested | What it changes | Status | Source | Notes |
 |---|---|---|---|---|---|
-| Tectonic | 3.0.19, with Lithostitched 1.7.2 | Terrain shape: higher mountains, deeper valleys | 🔜 | | Tectonic needs Lithostitched |
-| Terralith | 2.6.1, with Lithostitched 1.7.2 | About 100 biomes, vanilla blocks only | 🔜 | | |
-| Tectonic + Terralith | 3.0.19 + 2.6.1 | Both together | 🔜 | | Tectonic's jar turns on its Terralith support by itself; Terratonic is not needed |
+| Tectonic | 3.0.19, with Lithostitched 1.7.2 | Terrain shape: higher mountains, deeper valleys | ✅ | Tested | Tectonic needs Lithostitched. Passed on its own, with C2ME + Lithium, and in a world with `max_y` 640 (what used to be the *Increased Height* option): the LODs cover the full height |
+| Terralith | 2.6.1, with Lithostitched 1.7.2 | About 100 biomes, vanilla blocks only | ⚠️ | Tested | Passed on its own and with C2ME + Lithium. Being checked in [#13](https://github.com/srjefers/voxy-mseries-support/issues/13): a grainy look on snowy slopes in the far terrain. Terralith scatters single snow layers in patches on rocky mountains, so it may be the terrain itself. Its floating Skylands islands also generate in the default world type |
+| Tectonic + Terralith | 3.0.19 + 2.6.1 | Both together | 🔜 | | Being tested now. Tectonic's jar turns on its Terralith support by itself; Terratonic is not needed |
 | Terratonic (datapack) | 3.0.18, with Terralith 2.6.1 | Tectonic's terrain as a datapack | 🔜 | | |
 | Lithosphere (datapack) | 1.8.2 | Terrain shape, vanilla blocks | 🔜 | | |
 | Continents | 1.1.14 | Continents and wide oceans | 🔜 | | |
@@ -65,9 +66,27 @@ The steps:
 Not available for Minecraft 1.21.11 yet (checked 2026-11-30): Regions Unexplored, Nature's Spirit, Terra,
 and an official ReTerraForged build.
 
-**Good to know:** removing a mod that adds blocks from a world Voxy has already stored can stop that world
-from loading ([#28](https://github.com/srjefers/voxy-mseries-support/issues/28), open). Try terrain mods in a
-new world.
+**Good to know:**
+
+- Removing a mod that adds blocks from a world Voxy has already stored can stop that world from loading
+  ([#28](https://github.com/srjefers/voxy-mseries-support/issues/28), open). Try terrain mods in a new world.
+- While new terrain generates, the log can show `Detected setBlock in a far chunk` errors (for example from
+  `large_dripstone`). They come from Minecraft's own world generation, show with and without C2ME, and are
+  not from Voxy.
+
+## World generation speed
+
+Chunky with a 1,000-block radius (16,129 chunks) on the same seed, without and with C2ME + Lithium:
+
+| World | Without speed-ups | With C2ME + Lithium |
+|---|---|---|
+| Vanilla | 2 min 2 s | 28 s |
+| Tectonic | 3 min 34 s | 39 s |
+| Terralith | 4 min 19 s | No clean 1,000-block run. A 3,000-block radius (126,000 new chunks) took 6 min 34 s: about 5 times faster |
+
+The times come from Chunky's own log line. Pausing the game (Esc, or switching to another window) slows
+Chunky down, so runs with pauses are left out. Frame rates are not compared yet: the first ones were read
+while Chunky or the map was still working.
 
 ## Shader packs
 
@@ -86,8 +105,9 @@ new world.
 | Chunky | 1.4.55 | ✅ | Tested | Voxy builds LODs from the chunks Chunky generates: 63,001 chunks (4 × 4 km) in 6 min 37 s, no errors |
 | Create (Create Fly, Flywheel) | — | ⚠️ | Reported, [#30](https://github.com/srjefers/voxy-mseries-support/issues/30) | Clouds, particles and items show through walls. Probably a Create Fly bug on Macs, fixed upstream for 26.2; not yet checked with Voxy turned off |
 | voxyworldgenv2 | 2.2.2 | ❌ | Upstream Voxy | Voxy's `fabric.mod.json` declares it incompatible: that version calls a Voxy API that changed |
-| C2ME | 0.4.0-alpha.0.28 | 🔜 | | Speeds up world generation. Tested during the terrain phase (see above). Needs Fabric Loader 0.18.3 or newer; tested on 0.18.6 |
-| Lithium | 0.21.4 | 🔜 | | General game-logic optimizations. Tested the same way as C2ME, on Fabric Loader 0.18.2 |
+| C2ME | 0.4.0-alpha.0.28 | ✅ | Tested | Speeds up world generation. Passed together with Lithium on the vanilla world, Tectonic and Terralith: Chunky ran 4 to 6 times faster (see *World generation speed*). Needs Fabric Loader 0.18.3 or newer; tested on 0.18.6. On its own: still to test |
+| Lithium | 0.21.4 | ✅ | Tested | General game-logic optimizations. Passed together with C2ME (see above). On its own, on Fabric Loader 0.18.2: still to test |
+| JourneyMap | 6.0.0 | ⚠️ | Tested | The map used in every terrain test; the minimap and the full map work alongside Voxy. Its Automap drew the Chunky-generated Terralith world, but nothing in the Tectonic world, with no error in the log; not yet checked without Voxy |
 | Fast Noise | 1.1.2 | 🔜 | | Speeds up vanilla world generation. Planned for the end of the terrain phase; needs Fabric Loader 0.19.5 or newer |
 | Voxy SeedGen | 0.3.1 | ❌ | Static check | Built for upstream Voxy 0.2.16-beta: 15 of the methods and classes it calls are missing from 0.2.8-alpha-metal.2. #27 (open) adds them; [#36](https://github.com/srjefers/voxy-mseries-support/issues/36) lists the issues seen with that build. To be tried in game at the end of the terrain phase |
 
