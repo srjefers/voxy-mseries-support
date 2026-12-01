@@ -56,7 +56,7 @@ The steps:
 | Terratonic (datapack) | 3.0.18, with Terralith 2.6.1 | Tectonic's terrain as a datapack | 🔜 | | |
 | Lithosphere (datapack) | 1.8.2 | Terrain shape, vanilla blocks | 🔜 | | |
 | Continents | 1.1.14 | Continents and wide oceans | ✅ | Tested | Passed on its own and with C2ME + Lithium, with no issues seen |
-| William Wythers' Overhauled Overworld | 2.6.3, with Cristel Lib 3.0.4 | Sub-biomes for every vanilla biome | 🔜 | | 2.6.4 needs Cristel Lib 3.1, which needs Fabric API 0.141.3 or newer |
+| William Wythers' Overhauled Overworld | 2.6.3, with Cristel Lib 3.0.4 and Cloth Config 21.11.153 | Sub-biomes for every vanilla biome | ✅ | Tested | Passed on its own and with C2ME + Lithium; the full terrain height shows as LODs (checked from up to Y 540). The slowest generator tested so far (see *World generation speed*). The log shows a few `Empty height range` warnings from world generation, with and without C2ME; they are not from Voxy. Version 2.6.4 needs Cristel Lib 3.1, which needs Fabric API 0.141.3 or newer |
 | Biomes O' Plenty | 21.11.0.32, with TerraBlender 21.11.0.0 and GlitchCore 21.11.0.4 | New biomes and blocks | 🔜 | | |
 | Oh The Biomes We've Gone | 4.4.3, with TerraBlender, CorgiLib, GeckoLib and Oh The Trees You'll Grow | New biomes and blocks | 🔜 | | |
 | Big Globe | 5.3.2 | Its own world generator | 🔜 | | Cannot be combined with Terralith |
@@ -86,6 +86,7 @@ Chunky with a 1,000-block radius (16,129 chunks) on the same seed, without and w
 | Terralith | 4 min 19 s | No clean 1,000-block run. A 3,000-block radius (126,000 new chunks) took 6 min 34 s: about 5 times faster |
 | Tectonic + Terralith | 5 min 43 s | 58 s |
 | Continents | 1 min 50 s | 28 s |
+| William Wythers' Overhauled Overworld | 9 min 10 s | No clean 1,000-block run: half the area was generated before C2ME was added. The other half took 40 s, against 4 min 32 s without: about 7 times faster |
 | Terrain Diffusion | 1 min 56 s | 32 s |
 
 The times come from Chunky's own log line. A game left paused (Esc, or another window in front) slows
@@ -109,7 +110,7 @@ rates are not compared yet: the first ones were read while Chunky or the map was
 | Chunky | 1.4.55 | ✅ | Tested | Voxy builds LODs from the chunks Chunky generates: 63,001 chunks (4 × 4 km) in 6 min 37 s, no errors |
 | Create (Create Fly, Flywheel) | — | ⚠️ | Reported, [#30](https://github.com/srjefers/voxy-mseries-support/issues/30) | Clouds, particles and items show through walls. Probably a Create Fly bug on Macs, fixed upstream for 26.2; not yet checked with Voxy turned off |
 | voxyworldgenv2 | 2.2.2 | ❌ | Upstream Voxy | Voxy's `fabric.mod.json` declares it incompatible: that version calls a Voxy API that changed |
-| C2ME | 0.4.0-alpha.0.28 | ✅ | Tested | Speeds up world generation. Passed together with Lithium on the vanilla world and on Tectonic, Terralith, Tectonic + Terralith, Continents and Terrain Diffusion: Chunky ran 3.5 to 6 times faster (see *World generation speed*). Needs Fabric Loader 0.18.3 or newer; tested on 0.18.6. On its own: still to test |
+| C2ME | 0.4.0-alpha.0.28 | ✅ | Tested | Speeds up world generation. Passed together with Lithium on the vanilla world and on Tectonic, Terralith, Tectonic + Terralith, Continents, William Wythers' Overhauled Overworld and Terrain Diffusion: Chunky ran 3.5 to 7 times faster (see *World generation speed*). Needs Fabric Loader 0.18.3 or newer; tested on 0.18.6. On its own: still to test |
 | Lithium | 0.21.4 | ✅ | Tested | General game-logic optimizations. Passed together with C2ME (see above). On its own, on Fabric Loader 0.18.2: still to test |
 | JourneyMap | 6.0.0 | ⚠️ | Tested | The map used in every terrain test; the minimap and the full map work alongside Voxy. Its Automap drew the Chunky-generated Terralith and Terrain Diffusion worlds. In the worlds with Tectonic, Automap did not work, and the map did not keep the places walked through, only the area around the player. No error in the log; not yet checked without Voxy |
 | Fast Noise | 1.1.2 | 🔜 | | Speeds up vanilla world generation. Planned for the end of the terrain phase; needs Fabric Loader 0.19.5 or newer |
