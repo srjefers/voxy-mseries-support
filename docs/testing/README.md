@@ -7,7 +7,7 @@ Mac and report the results on GitHub.
 
 Voxy draws far terrain (LODs) for Minecraft. Upstream Voxy needs OpenGL 4.6,
 but macOS stops at OpenGL 4.1, so this fork runs Voxy's renderer on Metal.
-It is an **alpha**.
+It is a **beta**.
 
 So far only one Mac has been tested: an M4 Max with 48 GB on macOS 26.
 Other chips, less memory and older macOS versions run code paths we have
@@ -40,7 +40,7 @@ step, then lists 13 short tests. Start with `PT-01`. The basics:
 1. Build the Voxy jar as in [Build the jar](../../README.md#build-the-jar):
    one block of text pasted into Terminal and a few minutes, or an AI
    assistant does it with you. There is no download. Keep the file name, for
-   example `voxy-0.2.8-alpha-metal.2-<commit>.jar`.
+   example `voxy-0.2.8-beta-metal.1-<commit>.jar`.
 2. In your launcher (official, Prism, Modrinth App or CurseForge), create a
    Minecraft 1.21.11 profile with Fabric Loader 0.18.2 or newer. Give it its
    own empty game folder.

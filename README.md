@@ -1,13 +1,13 @@
 # Voxy — Apple M-Series Support
 
-> **Status: ALPHA** — playable on Apple Silicon, under active development.
+> **Status: BETA** — playable on Apple Silicon, under active development.
 > **Unofficial port**, not supported by the Voxy developers: report problems
 > here, not upstream.
 >
 > **No download: you build the jar yourself. It is easier than it sounds,
 > and safer.** The Voxy team is fine with this source on GitHub but asked
-> that jar builds not be shared. [Build the jar](#build-the-jar) of the latest
-> pre-release, **0.2.8-alpha-metal.2** (Minecraft 1.21.11), by pasting one
+> that jar builds not be shared. [Build the jar](#build-the-jar) of the first
+> beta, **0.2.8-beta-metal.1** (Minecraft 1.21.11), by pasting one
 > block of text into Terminal, or let an
 > [AI assistant do it with you](#build-the-jar-with-an-ai-assistant).
 
@@ -75,7 +75,7 @@ It is also the safer way to get a mod:
 3. Copy this whole block, paste it into Terminal and press Return:
 
    ```bash
-   git clone -c advice.detachedHead=false --branch v0.2.8-alpha-metal.2 https://github.com/srjefers/voxy-mseries-support.git ~/voxy-mseries-support &&
+   git clone -c advice.detachedHead=false --branch v0.2.8-beta-metal.1 https://github.com/srjefers/voxy-mseries-support.git ~/voxy-mseries-support &&
    cd ~/voxy-mseries-support &&
    export JAVA_HOME="$HOME/Library/Application Support/minecraft/runtime/java-runtime-delta/mac-os-arm64/java-runtime-delta/jre.bundle/Contents/Home" &&
    ./gradlew build &&
@@ -86,7 +86,7 @@ It is also the safer way to get a mod:
    such as `buildMetalNative: FAILED` or `Deprecated Gradle features`: they
    are normal. The first build downloads what it needs (about 1.6 GB of disk
    space) and took 3 minutes on an M4 Max.
-5. A Finder window opens with your jar, `voxy-0.2.8-alpha-metal.2-<commit>.jar`,
+5. A Finder window opens with your jar, `voxy-0.2.8-beta-metal.1-<commit>.jar`,
    where `<commit>` is the release's commit. Put it in the `mods` folder of a
    Fabric profile with the versions below. The
    [player guide](docs/testing/player-track.md) shows each launcher step.
@@ -106,9 +106,9 @@ that builds not be shared, and anyone can build their own the same way.
 |---|---|
 | A window asking to install the command line developer tools | Click *Install*, wait until it finishes, then paste the block again. |
 | `ERROR: JAVA_HOME is set to an invalid directory` | The Java 21 is missing. Do step 1, then paste the block again without its first line. With another launcher, install a JDK 21 (for example Temurin 21 from adoptium.net) and use `export JAVA_HOME="$(/usr/libexec/java_home -v 21 --failfast)" &&` as the third line. |
-| `already exists and is not an empty directory` | You built an earlier version. Paste this instead, which moves that folder to this version and builds it: `cd ~/voxy-mseries-support && git fetch --tags && git -c advice.detachedHead=false checkout v0.2.8-alpha-metal.2 && ./gradlew build && open build/libs` (with the `export JAVA_HOME=…` line of the block first if Terminal was closed). |
+| `already exists and is not an empty directory` | You built an earlier version. Paste this instead, which moves that folder to this version and builds it: `cd ~/voxy-mseries-support && git fetch --tags && git -c advice.detachedHead=false checkout v0.2.8-beta-metal.1 && ./gradlew build && open build/libs` (with the `export JAVA_HOME=…` line of the block first if Terminal was closed). |
 
-Developers: `--branch` picks the pre-release tag; leave it out to build the
+Developers: `--branch` picks the release tag; leave it out to build the
 newest `dev` code. `buildMetalNative` rebuilds the Metal library only when
 CMake and Xcode are installed; otherwise the jar keeps the copy that comes
 with the source. See [Which Java runs what](docs/DEVELOPMENT.md#which-java-runs-what).
@@ -125,14 +125,14 @@ I am not a programmer: explain each step simply, and tell me what every command
 does before you run it.
 
 1. Use only https://github.com/srjefers/voxy-mseries-support at the tag
-   v0.2.8-alpha-metal.2. Do not download a Voxy jar from anywhere else, do not
+   v0.2.8-beta-metal.1. Do not download a Voxy jar from anywhere else, do not
    change any code and do not use sudo.
 2. Check that Git works (macOS may offer to install the command line developer
    tools) and find a Java 21. The official Minecraft launcher keeps one in
    "$HOME/Library/Application Support/minecraft/runtime/java-runtime-delta/mac-os-arm64/java-runtime-delta/jre.bundle/Contents/Home".
    If it is not there, help me install a JDK 21.
 3. Run these commands. A "buildMetalNative: FAILED" warning is expected:
-   git clone --branch v0.2.8-alpha-metal.2 https://github.com/srjefers/voxy-mseries-support.git ~/voxy-mseries-support
+   git clone --branch v0.2.8-beta-metal.1 https://github.com/srjefers/voxy-mseries-support.git ~/voxy-mseries-support
    cd ~/voxy-mseries-support
    export JAVA_HOME="<the Java 21 folder>"
    ./gradlew build
@@ -354,7 +354,7 @@ look alarming but are not errors.
   in commit `cc18fabe`. That cannot happen without a pack, and with BSL the
   line does not appear at all.
 
-## What works (alpha)
+## What works (beta)
 
 - LOD terrain to the horizon with **real baked block textures**, biome
   tinting, Minecraft lighting, and fog parity with Sodium's near terrain
@@ -368,8 +368,9 @@ look alarming but are not errors.
 
 ## Known issues / not yet done
 
-Seen during the on-device test campaigns for 0.2.8-alpha-metal.1 and .2 (details in
-`docs/testing/`). None of them crashes the game.
+Seen during the on-device test campaigns for the alphas (0.2.8-alpha-metal.1
+and .2) and this beta (details in `docs/testing/`). None of them crashes the
+game; issues that come with other mods are listed under *With other mods*.
 
 - **Holes in LOD terrain** inside an area pre-generated with Chunky were seen
   once (empty rectangles that fill in when you get close). The latest test, on
@@ -381,8 +382,8 @@ Seen during the on-device test campaigns for 0.2.8-alpha-metal.1 and .2 (details
 - **Spyglass and zoom:** visual glitches have been reported; not yet
   documented.
 - **With BSL:**
-  - the circle at the Render Distance border is mostly gone (#60), but on
-    flat water a thin line can still show just past the border;
+  - the circle at the Render Distance border is mostly gone (#60, #62); a
+    faint trace can still show when flying fast high above water;
   - far LOD leaves read a little yellower than Sodium's, and far LOD land a
     little darker.
 - **LOD water animation phase** can be slightly offset from MC's water, and
@@ -401,7 +402,7 @@ Seen during the on-device test campaigns for 0.2.8-alpha-metal.1 and .2 (details
   branches apply fog, AO, shadows and clouds to LOD pixels. Full per-pixel
   pack lighting of LODs (material g-buffer resolve) is in progress
   (milestone "Native Iris shader contract on Metal"). Tested with BSL 10.1.3;
-  other packs are next (see *What's next*).
+  Luster does not run on a Mac (see *With other mods*).
 - **Fine lines crawl on far hills when the camera moves**, mostly on snow,
   inside Minecraft's render distance. Minecraft's terrain has no
   antialiasing; keep the render distance at 16 chunks or less so Voxy, which
@@ -413,18 +414,37 @@ Seen during the on-device test campaigns for 0.2.8-alpha-metal.1 and .2 (details
   Density* to ~0.25 (BSL added that slider specifically for LOD mods). Equivalent file
   setting: `FOG_DENSITY_LOD=0.25` in `shaderpacks/<pack>.zip.txt`.
 
-## What's next: integration with other mods
+**With other mods** (versions and details in
+[`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md)):
 
-The next phase tests this port together with other mods:
+- **Tellus:** leave *Increase Height* off. With it on (Y −640 to 10447) the
+  game crashes as the world loads: Voxy keeps far terrain only between
+  Y −4096 and 4095, a limit that comes from upstream Voxy. Tellus works at
+  its normal height.
+- **Big Globe:** grass and leaves in the LODs are olive and yellowish where
+  the normal chunks are green. Big Globe recolours them with its own noise,
+  and Voxy takes one colour per biome.
+- **Luster** does not run on a Mac with Iris for OpenGL: its current version
+  needs compute shaders, which macOS's OpenGL 4.1 does not have, and its last
+  Mac version needs more texture units than macOS gives one shader.
+- **Snow seen from far or high above** can look grainy with Terralith, or show
+  a faint pattern with Lithosphere; being checked in
+  [#13](https://github.com/srjefers/voxy-mseries-support/issues/13).
 
-- **terrain generation mods**, such as Tectonic, Terralith, Biomes O' Plenty,
-  Big Globe and Tellus: far terrain that does not look like vanilla's;
-- **shader packs** beyond BSL, for example Luster, a shader pack made for Macs
-  ([#19](https://github.com/srjefers/voxy-mseries-support/issues/19)).
+## Mods tested with this port
 
-Results so far, mod by mod, are in [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md);
-progress is posted in [#13](https://github.com/srjefers/voxy-mseries-support/issues/13).
-Reports with these mods are welcome; use the
+The terrain generation phase is done: 13 worlds on the same seed, from vanilla
+to Tectonic, Terralith, Lithosphere, Biomes O' Plenty, Big Globe, Terrain
+Diffusion and Tellus, most of them also with C2ME + Lithium. The results, mod
+by mod, with the versions and Chunky times, are in
+[`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md); the discussion is in
+[#13](https://github.com/srjefers/voxy-mseries-support/issues/13). Of the
+shader packs, BSL works and Luster does not run on a Mac (above).
+
+Next: Fast Noise and Voxy SeedGen, and a fix so a world taller than Voxy's
+range (Tellus's *Increase Height*) no longer crashes the game.
+
+Reports with other mods are welcome; use the
 [test report form](https://github.com/srjefers/voxy-mseries-support/issues/new?template=test-report.yml)
 and name the mods and versions.
 
