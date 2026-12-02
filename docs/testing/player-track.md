@@ -54,7 +54,7 @@ maintainers' full test plan, so your result lands in the right place.
 | Fabric Loader | 0.18.2 | All tests | The Fabric Installer or your launcher |
 | Fabric API | `0.140.0+1.21.11` | All tests | <https://modrinth.com/mod/fabric-api> |
 | Sodium | `mc1.21.11-0.8.1`, file `sodium-fabric-0.8.1+mc1.21.11.jar` | All tests | <https://modrinth.com/mod/sodium> |
-| Voxy for Apple Silicon | The newest pre-release, file `voxy-0.2.8-alpha-metal.<n>-<commit>.jar` | All tests | You build it: [Build the jar](../../README.md#build-the-jar) |
+| Voxy for Apple Silicon | The newest release, file `voxy-0.2.8-beta-metal.<n>-<commit>.jar` | All tests | You build it: [Build the jar](../../README.md#build-the-jar) |
 | Iris | `1.10.3+1.21.11-fabric`, file `iris-fabric-1.10.3+mc1.21.11.jar` | Optional: PT-03 and the shader steps | <https://modrinth.com/mod/iris> |
 | BSL Shaders | 10.1.3, file `BSL_v10.1.3.zip` | Optional, with Iris | <https://modrinth.com/shader/bsl-shaders> |
 | Chunky | 1.4.55, file `Chunky-Fabric-1.4.55.jar` | Optional: PT-11 | <https://modrinth.com/plugin/chunky> |
@@ -79,9 +79,9 @@ Read these before you download:
 - Do not install voxyworldgenv2 2.2.2. It is incompatible.
 - Keep the test profile small: only the mods in this table. Other mods make
   results hard to compare.
-- Build the jar from the pre-release tag, as [Build the jar](../../README.md#build-the-jar)
-  shows, without changing the code. Keep its file name. The part after
-  `alpha-` is the commit, and every report needs it.
+- Build the jar from the release tag, as [Build the jar](../../README.md#build-the-jar)
+  shows, without changing the code. Keep its file name. The last part of the
+  name, after the version, is the commit, and every report needs it.
 
 Use a separate profile and game folder for testing. The tests change
 settings and create test worlds. Keep your normal worlds out of it.
@@ -564,7 +564,7 @@ that mod in your report.
    - `I/S/AWSC: ...`: Voxy's ingest queue, save queue and active sections.
    - `UC/GC,#N: ...`: far terrain memory used and capacity in MB, then the
      section count.
-   - `voxy-0.2.8-alpha-metal.<n>-<commit>` in green. The version and commit
+   - `voxy-0.2.8-beta-metal.<n>-<commit>` in green. The version and commit
      must match your jar's file name.
 4. Press F2 with F3 open. Quit the game.
 5. Add `-Dvoxy.forceMetal=false` at the end of the Java arguments.

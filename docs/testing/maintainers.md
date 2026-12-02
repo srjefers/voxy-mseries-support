@@ -97,13 +97,13 @@ which open with *Build the jar*, the copy-paste block and the AI-assistant
 prompt. Change the tag in both `git clone` lines, the jar name and the list
 of changes.
 
-Create the release as a draft, check it, then publish:
+Create the release as a draft, check it, then publish (add `--prerelease` for an alpha):
 
 ```bash
-TAG=v0.2.8-alpha-metal.<n>
+TAG=v0.2.8-beta-metal.<n>
 gh release create "$TAG" -R srjefers/voxy-mseries-support \
   --target "$(git rev-parse HEAD)" \
-  --prerelease --draft \
+  --draft \
   --title "Voxy (unofficial Apple Silicon port) <version> for Minecraft 1.21.11 — source only" \
   --notes-file ~/voxy-release-notes.md
 gh release view "$TAG" -R srjefers/voxy-mseries-support --web   # review: no jar under Assets
@@ -111,8 +111,8 @@ gh release edit "$TAG" -R srjefers/voxy-mseries-support --draft=false
 ```
 
 Web UI: *Code > Releases > Draft a new release*. Type the new tag, pick the
-commit as *Target*, add the title and notes, tick *Set as a pre-release*,
-then *Save draft* and later *Publish release*. Do not drag a jar in.
+commit as *Target*, add the title and notes, tick *Set as a pre-release*
+only for an alpha, then *Save draft* and later *Publish release*. Do not drag a jar in.
 
 Then change the tag in the README's *Build the jar* block and AI-assistant
 prompt, and the release link in `docs/testing/call-for-testers.md`.
@@ -213,5 +213,5 @@ read each report.
 - Close a report once its result is recorded. Keep bug issues open until
   the fix ships in a new pre-release.
 - For each new test build, repeat step 3 with the next tag
-  (`v0.2.8-alpha-metal.2`, after raising `mod_version` in `gradle.properties`)
+  (`v0.2.8-beta-metal.2`, after raising `mod_version` in `gradle.properties`)
   and update the link in the pinned issue.
