@@ -705,3 +705,10 @@ tasks.register('testVulkanClear', JavaExec) {
         environment 'VK_ICD_FILENAMES', moltenVkIcd.absolutePath
     }
 }
+
+tasks.register('testNearFirst', JavaExec) {
+    group = 'verification'
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'me.cortex.voxy.client.core.rendering.NearFirstRegression'
+}
