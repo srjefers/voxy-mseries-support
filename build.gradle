@@ -303,6 +303,8 @@ java {
 }
 
 jar {
+    exclude "me/cortex/voxy/tools/**"
+    exclude "assets/voxy/shaders/lod/gl46/test/**"
     from("LICENSE") {
         rename { "${it}_${project.archives_base_name}"}
     }
