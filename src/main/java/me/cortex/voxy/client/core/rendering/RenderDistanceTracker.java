@@ -14,6 +14,7 @@ public class RenderDistanceTracker {
     private final int maxSec;
     private RingTracker tracker;
     private int renderDistance;
+    private boolean centered;
     private double posX;
     private double posZ;
     public RenderDistanceTracker(int rate, int minSec, int maxSec, LongConsumer addTopLevelNode, LongConsumer removeTopLevelNode) {
@@ -32,16 +33,21 @@ public class RenderDistanceTracker {
         }
         this.renderDistance = renderDistance;
         this.tracker.unload();//Mark all as unload
-        this.tracker = new RingTracker(this.tracker, renderDistance, ((int)this.posX)>>9, ((int)this.posZ)>>9, true);//Steal from previous tracker
+        this.tracker = new RingTracker(this.tracker, renderDistance, region(this.posX), region(this.posZ), true);//Steal from previous tracker
+    }
+
+    private static int region(double coordinate) {
+        return (int) Math.floor(coordinate / 512.0);
     }
 
     public boolean setCenterAndProcess(double x, double z) {
         double dx = this.posX-x;
         double dz = this.posZ-z;
-        if (CHECK_DISTANCE_BLOCKS*CHECK_DISTANCE_BLOCKS<dx*dx+dz*dz) {
+        if (!this.centered || CHECK_DISTANCE_BLOCKS * CHECK_DISTANCE_BLOCKS < dx*dx + dz*dz) {
+            this.centered = true;
             this.posX = x;
             this.posZ = z;
-            this.tracker.moveCenter(((int)x)>>9, ((int)z)>>9);
+            this.tracker.moveCenter(region(x), region(z));
         }
         return this.tracker.process(this.processRate, this::add, this::rem)!=0;
     }

@@ -236,12 +236,6 @@ public class AsyncNodeManager {
             if (this.workCounter.get() <= 0 || !this.running) {//No work
                 return;
             }
-            //This is a funny thing, wait a bit, this allows for better batching, but this thread is independent of everything else so waiting a bit should be mostly ok
-            try {
-                Thread.sleep(10);
-            } catch (InterruptedException e) {
-                throw new RuntimeException(e);
-            }
         }
 
         if (!this.running) {
@@ -374,16 +368,7 @@ public class AsyncNodeManager {
         } while (true);
 
         if (this.workCounter.addAndGet(-workDone) < 0) {
-            try {
-                Thread.sleep(1000);
-            } catch (InterruptedException e) {
-                throw new RuntimeException(e);
-            }
-            //Due to synchronization "issues", wait a millis (give up this time slice)
-            if (this.workCounter.get() < 0) {
-                Logger.error("Work counter less than zero, hope it fixes itself...");
-                //return;
-            }
+            throw new IllegalStateException("Consumed unreserved node work");
         }
 
         if (workDone == 0) {//Nothing happened, which is odd, but just return
@@ -438,12 +423,8 @@ public class AsyncNodeManager {
         //TODO: also note! this can be done for the processing of rendered out block models!!
         // (it might be able to also be put in this thread, maybe? but is proabably worth putting in own thread for latency reasons)
         if (this.needsWaitForSync) {
-            while (RESULT_HANDLE.get(this) != null && this.running) {
-                try {
-                    Thread.sleep(10);
-                } catch (InterruptedException e) {
-                    throw new RuntimeException(e);
-                }
+            while (this.running && RESULT_HANDLE.getAcquire(this) != null) {
+                LockSupport.park(this);
             }
         }
 
@@ -577,6 +558,7 @@ public class AsyncNodeManager {
         if (results == null) {//There are no new results to process, return
             return;
         }
+        LockSupport.unpark(this.thread);
         DIAG_TICK_WITH_RESULTS_COUNT.incrementAndGet();
         DIAG_LAST_TICK_SECTION_COUNT.set(results.geometrySectionCount);
         if (results.geometryUpload != null && !results.geometryUpload.dataUploadPoints.isEmpty()) {
@@ -723,21 +705,23 @@ public class AsyncNodeManager {
     private final LongOpenHashSet tlnAdd = new LongOpenHashSet();
     private final LongOpenHashSet tlnRem = new LongOpenHashSet();
 
-    private void addWork() {
-        if (!this.running) {
-            if (this.uncaughtException != null) {
-                throw new RuntimeException(this.uncaughtException);//Propagate internal exception
-            }
-            throw new IllegalStateException("Not running");
+    private <T> void enqueue(ConcurrentLinkedDeque<T> queue, T work) {
+        // A running worker may poll the item before add() returns. Reserve
+        // its count first, but wake a sleeping worker only after publication.
+        boolean wake = this.workCounter.getAndIncrement() == 0;
+        try {
+            queue.add(work);
+        } catch (Throwable failure) {
+            this.workCounter.decrementAndGet();
+            if (wake) LockSupport.unpark(this.thread);
+            throw failure;
         }
-        if (this.workCounter.getAndIncrement() == 0) {
-            LockSupport.unpark(this.thread);
-        }
+        if (wake) LockSupport.unpark(this.thread);
+        this.throwIfNotRunning();
     }
 
     public void submitRequestBatch(MemoryBuffer batch) {//Only called from render thread
-        this.requestBatchQueue.add(batch);
-        this.addWork();
+        this.enqueue(this.requestBatchQueue, batch);
     }
 
     private void submitChildChange(WorldSection section) {
@@ -745,8 +729,7 @@ public class AsyncNodeManager {
             return;
         }
         section.acquire();//We must acquire the section before putting in the queue
-        this.childUpdateQueue.add(section);
-        this.addWork();
+        this.enqueue(this.childUpdateQueue, section);
     }
 
     /** M13 diagnostic counters — read by AbstractRenderPipeline's Metal-DIAG dump. */
@@ -766,13 +749,11 @@ public class AsyncNodeManager {
             geometry.free();
             return;
         }
-        this.geometryUpdateQueue.add(geometry);
-        this.addWork();
+        this.enqueue(this.geometryUpdateQueue, geometry);
     }
 
     public void submitRemoveBatch(MemoryBuffer batch) {//Only called from render thread
-        this.removeBatchQueue.add(batch);
-        this.addWork();
+        this.enqueue(this.removeBatchQueue, batch);
     }
 
     /** Where the LOD terrain is (LOD cloud layer); null on GL or with VOXY_LOD_CLOUDS=0. */

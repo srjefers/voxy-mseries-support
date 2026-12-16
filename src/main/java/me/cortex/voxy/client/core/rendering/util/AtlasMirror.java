@@ -67,13 +67,17 @@ public final class AtlasMirror {
     private int width;
     private int height;
     private int lastSyncedGlId = -1;
-    /** Re-sync up to this many times before locking the cache. Lets MC's
-     * textures finish loading before the mirror freezes a grey/placeholder.
-     * Each sync is a full atlas readback (Apple GL fragile pixel processor),
-     * so keep bounded. Most MC worlds finish texture-load within ~10s and the
-     * bakery starts after that; this is a safety margin. */
-    private static final int WARMUP_MAX_SYNCS = 50;
-    private int warmupSyncCount = 0;
+    // Only the render thread advances and reads this counter.
+    private static long renderFrame = 1;
+    public static void beginFrame() { renderFrame++; }
+
+    // Count bake requests, not full texture transfers. The first 50 bakes
+    // previously read back the entire GL atlas, often within one frame.
+    private static final int WARMUP_BAKES = 50;
+    private int warmupRequests;
+    private int warmupSyncCount;
+    private long lastSyncFrame = -1;
+    private boolean frozen;
 
     /**
      * Sync the mirror from MC's GL atlas texture {@code mcAtlasGlId}. Returns
@@ -91,21 +95,14 @@ public final class AtlasMirror {
         if (mcAtlasGlId == 0) {
             return this.mirror; // possibly null on the very first call before MC is ready
         }
-        // M13 chunk 1 polish (2026-05-16): originally we cached on `mcAtlasGlId
-        // == lastSyncedGlId`. That caches a stale read from BEFORE MC finishes
-        // loading textures — the readback returns a grey/placeholder atlas
-        // (the [Metal-REORDER] diagnostic shows bake-target pixels filled
-        // with ff515151 = pure-grey 0x51), and the cache hit then prevents any
-        // later real-texture sync. The user sees this as LOD chunks rendering
-        // grey + transparent. Allow up to N "warm-up" re-syncs so an early
-        // bake grabs the atlas as it is at that moment, but later bakes pick
-        // up MC's real textures once they're loaded. After N readbacks we
-        // stop re-syncing to avoid the per-bake `nglGetTexImage` cost (which
-        // hits Apple GL's fragile pixel-processor — keep the rate bounded).
-        boolean idMatches = (mcAtlasGlId == this.lastSyncedGlId) && this.mirror != null;
-        boolean stillWarming = this.warmupSyncCount < WARMUP_MAX_SYNCS;
-        if (idMatches && !stillWarming) {
-            return this.mirror;
+        long frame = renderFrame;
+        boolean sameAtlas = mcAtlasGlId == this.lastSyncedGlId && this.mirror != null;
+        if (sameAtlas) {
+            if (this.frozen) return this.mirror;
+            if (this.warmupRequests < WARMUP_BAKES) this.warmupRequests++;
+            // Never freeze solely on repeated calls in one frame. Take a
+            // final sample on the next frame to pick up late texture loads.
+            if (frame != 0 && this.lastSyncFrame == frame) return this.mirror;
         }
 
         // Capture MC's current 2D binding so we can restore it.
@@ -158,9 +155,16 @@ public final class AtlasMirror {
 
         this.mirror.uploadSubImage2D(0, 0, 0, this.width, this.height,
                 GL_RGBA, GL_UNSIGNED_BYTE, this.stagingAddr);
+        if (!sameAtlas) {
+            this.warmupRequests = 1;
+            this.warmupSyncCount = 0;
+        }
         this.lastSyncedGlId = mcAtlasGlId;
+        this.lastSyncFrame = frame;
         this.warmupSyncCount++;
+        this.frozen = this.warmupRequests >= WARMUP_BAKES;
         logWarmupStats(mcAtlasGlId);
+        if (this.frozen) releaseStaging();
         return this.mirror;
     }
 
@@ -173,7 +177,7 @@ public final class AtlasMirror {
      * on) always logs one line so unattended user runs still carry the fact.
      */
     private void logWarmupStats(int mcAtlasGlId) {
-        boolean lastWarmup = this.warmupSyncCount == WARMUP_MAX_SYNCS;
+        boolean lastWarmup = this.frozen;
         if (!lastWarmup && !me.cortex.voxy.client.core.model.AtlasVerify.enabled()) return;
         long pixels = (long) this.width * this.height;
         int step = 61; // prime stride — samples ~1/61 of the atlas
@@ -207,17 +211,14 @@ public final class AtlasMirror {
             tex.name("Voxy.MCBlockAtlasMirror");
             this.mirror = tex;
 
-            long needed = (long) w * h * 4L;
-            if (this.stagingAddr != 0L && needed != this.stagingSize) {
-                MemoryUtil.nmemFree(this.stagingAddr);
-                this.stagingAddr = 0L;
-            }
-            if (this.stagingAddr == 0L) {
-                this.stagingAddr = MemoryUtil.nmemAllocChecked(needed);
-                this.stagingSize = needed;
-            }
-            // Mirror dimensions changed: force a re-upload on next call.
             this.lastSyncedGlId = -1;
+        }
+        // A new GL id can reuse the old dimensions after staging was retired.
+        long needed = (long) w * h * 4;
+        if (this.stagingSize != needed) {
+            releaseStaging();
+            this.stagingAddr = MemoryUtil.nmemAllocChecked(needed);
+            this.stagingSize = needed;
         }
         if (this.sampler == null) {
             // MC's block atlas is sampled NEAREST (mag) / NEAREST_MIPMAP (min)
@@ -246,6 +247,10 @@ public final class AtlasMirror {
     public void free() {
         if (this.mirror != null) { this.mirror.free(); this.mirror = null; }
         if (this.sampler != null) { this.sampler.close(); this.sampler = null; }
+        releaseStaging();
+    }
+
+    private void releaseStaging() {
         if (this.stagingAddr != 0L) {
             MemoryUtil.nmemFree(this.stagingAddr);
             this.stagingAddr = 0L;

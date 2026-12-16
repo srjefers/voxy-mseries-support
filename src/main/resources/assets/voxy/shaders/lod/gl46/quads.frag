@@ -127,11 +127,20 @@ uint getModelId() {
     return interData.x>>16;
 }
 
+// Model IDs keep their 256-column layout as the Metal atlas grows.
+vec2 atlasFaceGrid() {
+#if defined(VOXY_METAL_BI_FIX) && !defined(VOXY_NO_ATLAS)
+    return vec2(768.0, max(2.0, float(textureSize(blockModelAtlas, 0).y) / 16.0));
+#else
+    return vec2(768.0, 512.0);
+#endif
+}
+
 vec2 getBaseUV() {
     uint face = getFace();
-    uint modelId = interData.x>>16;
-    vec2 modelUV = vec2(modelId&0xFFu, (modelId>>8)&0xFFu)*(1.0/(256.0));
-    return modelUV + (vec2(face>>1, face&1u) * (1.0/(vec2(3.0, 2.0)*256.0)));
+    uint modelId = getModelId();
+    vec2 cell = vec2(modelId & 255u, modelId >> 8);
+    return (cell * vec2(3.0, 2.0) + vec2(face >> 1, face & 1u)) / atlasFaceGrid();
 }
 
 
@@ -371,9 +380,12 @@ void main() {
     #endif
     #endif
 
-    vec2 uv2 = modf(uv, tile)*(1.0/(vec2(3.0,2.0)*256.0));
+    vec2 uv2 = modf(uv, tile) / atlasFaceGrid();
     vec4 colour;
     vec2 texPos = uv2 + getBaseUV();
+#if defined(VOXY_METAL_BI_FIX) && !defined(VOXY_NO_ATLAS)
+    if (float(getModelId() >> 8) * 2.0 >= atlasFaceGrid().y) discard;
+#endif
 #ifdef VOXY_LOD_PLANT_EDGEFADE
     // Taken here, before the gl_HelperInvocation early return below, so the
     // derivatives are defined (see the plant edge test in the cutout block).
@@ -477,7 +489,7 @@ void main() {
         // quad is really fking over the mipping level" issue noted below.
         colour = textureLod(blockModelAtlas, texPos, 0.0);
 #else
-        vec2 uvSmol = uv*(1.0/(vec2(3.0,2.0)*256.0));
+        vec2 uvSmol = uv / atlasFaceGrid();
         vec2 dx = dFdx(uvSmol);//vec2(lDx, dDx);
         vec2 dy = dFdy(uvSmol);//vec2(lDy, dDy);
         colour = textureGrad(blockModelAtlas, texPos, dx, dy);
@@ -832,7 +844,7 @@ sameTile = sameTile&&vert==hash;
 mipBias = sameTile?0:-5.0;
 */
 /*
-vec2 uvSmol = uv*(1.0/(vec2(3.0,2.0)*256.0));
+vec2 uvSmol = uv / atlasFaceGrid();
 float lDx = subgroupQuadSwapHorizontal(uvSmol.x)-uvSmol.x;
 float lDy = subgroupQuadSwapVertical(uvSmol.y)-uvSmol.y;
 float dDx = subgroupQuadSwapDiagonal(lDx);

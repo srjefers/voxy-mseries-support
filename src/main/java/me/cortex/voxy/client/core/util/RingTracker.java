@@ -3,13 +3,20 @@ package me.cortex.voxy.client.core.util;
 import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap;
 import me.cortex.voxy.common.Logger;
 
+import java.util.Arrays;
 import java.util.Random;
 
 //Tracks a ring and load/unload positions
 // can process N of these load/unload positions
 public class RingTracker {
-    //TODO: replace with custom map that removes elements if its mapped to 0
     private final Long2ByteOpenHashMap operations = new Long2ByteOpenHashMap(1<<13);
+    // Keep operations authoritative so moves and resizes can cancel pending
+    // changes. Rebuild the order only when the requested circle changes.
+    private long[] pending = new long[0];
+    private final int[] distances;
+    private int cursor;
+    private int limit;
+    private boolean dirty = true;
     private final int[] boundDist;
     private final int radius;
     private int centerX;
@@ -23,6 +30,7 @@ public class RingTracker {
         this.centerX = centerX;
         this.centerZ = centerZ;
         this.radius = radius;
+        this.distances = new int[radius * radius + 1];
         this.boundDist = generateBoundingHalfCircleDistance(radius);
         if (stealFrom != null) {
             this.operations.putAll(stealFrom.operations);
@@ -38,6 +46,7 @@ public class RingTracker {
     }
 
     private void fillRing(boolean load) {
+        this.dirty = true;
         for (int i = 0; i <= this.radius*2; i++) {
             int x = this.centerX + i - this.radius;
             int d = this.boundDist[i];
@@ -56,6 +65,8 @@ public class RingTracker {
 
     //Moves the center from old to new and updates the operations map
     public void moveCenter(int x, int z) {
+        if (x == this.centerX && z == this.centerZ) return;
+        this.dirty = true;
         //TODO, if the new center is greater than radius from current, unload all current and load all at new
         if (this.radius+1<Math.abs(x-this.centerX) || this.radius+1<Math.abs(z-this.centerZ)) {
             this.fillRing(false);
@@ -150,48 +161,58 @@ public class RingTracker {
         void accept(int x, int z);
     }
 
-    //Processes N operations from the operations map
-    public int process(int N, IUpdateConsumer onAdd, IUpdateConsumer onRemove) {
-        if (this.operations.isEmpty()) {
-            return 0;
-        }
-        int addCount = this.processOperations(N, (byte) 1, onAdd, onRemove);
-        int removeCount = this.processOperations(N - addCount, (byte) -1, onAdd, onRemove);
-        return addCount + removeCount;
+    private int distanceSquared(long key) {
+        int x = (int) key - this.centerX;
+        int z = (int) (key >>> 32) - this.centerZ;
+        return x * x + z * z;
     }
 
-    private int processOperations(int N, byte targetOp, IUpdateConsumer onAdd, IUpdateConsumer onRemove) {
-        if (N <= 0) {
-            return 0;
+    // Counting sort by squared distance. Additions are always inside the
+    // current circle. Unloads may be arbitrarily far away after a teleport.
+    private void rebuildOrder() {
+        Arrays.fill(this.distances, 0);
+        var entries = this.operations.long2ByteEntrySet().fastIterator();
+        while (entries.hasNext()) {
+            var entry = entries.next();
+            switch (entry.getByteValue()) {
+                case 0 -> entries.remove();
+                case 1 -> this.distances[distanceSquared(entry.getLongKey())]++;
+                case -1 -> { }
+                default -> throw new IllegalStateException("Invalid ring operation");
+            }
         }
-        var iter = this.operations.long2ByteEntrySet().fastIterator();
-        int processed = 0;
-        while (iter.hasNext() && processed < N) {
-            var entry = iter.next();
-            if (entry.getByteValue()==0) {
-                iter.remove();
-                continue;
-            }
-            byte op = entry.getByteValue();
-            if (op != 1 && op != -1) {
-                throw new IllegalStateException();
-            }
-            if (op != targetOp) {
-                continue;
-            }
-            processed++;
-            boolean isAdd = op == 1;
-            long pos = entry.getLongKey();
-            int x = (int) (pos&0xFFFFFFFFL);
-            int z = (int) ((pos>>>32)&0xFFFFFFFFL);
-            if (isAdd) {
-                onAdd.accept(x, z);
-            } else {
-                onRemove.accept(x, z);
-            }
-            iter.remove();
+        int offset = 0;
+        for (int i = 0; i < this.distances.length; i++) {
+            int count = this.distances[i];
+            this.distances[i] = offset;
+            offset += count;
         }
-        return processed;
+        this.limit = this.operations.size();
+        if (this.pending.length < this.limit) this.pending = new long[this.limit];
+        int tail = this.limit;
+        entries = this.operations.long2ByteEntrySet().fastIterator();
+        while (entries.hasNext()) {
+            var entry = entries.next();
+            long key = entry.getLongKey();
+            int index = entry.getByteValue() == 1 ? this.distances[distanceSquared(key)]++ : --tail;
+            this.pending[index] = key;
+        }
+        this.cursor = 0;
+        this.dirty = false;
+    }
+
+    public int process(int budget, IUpdateConsumer onAdd, IUpdateConsumer onRemove) {
+        if (budget <= 0 || this.operations.isEmpty()) return 0;
+        if (this.dirty) rebuildOrder();
+        int count = Math.min(budget, this.limit - this.cursor);
+        for (int i = 0; i < count; i++) {
+            long key = this.pending[this.cursor];
+            IUpdateConsumer consumer = this.operations.get(key) == 1 ? onAdd : onRemove;
+            consumer.accept((int) key, (int) (key >>> 32));
+            this.operations.remove(key);
+            this.cursor++;
+        }
+        return count;
     }
 
     private int[] generateBoundingHalfCircleDistance(int radius) {

@@ -183,8 +183,11 @@ public class MDICSectionRenderer extends AbstractSectionRenderer<MDICViewport, B
         return "1".equals(System.getenv("VOXY_CMDGEN_NOCLAMP"));
     }
 
-    private static java.util.Map<String, String> cmdgenDefines() {
+    private java.util.Map<String, String> cmdgenDefines() {
         var m = new java.util.LinkedHashMap<String, String>();
+        if (this.backend.getType() == BackendType.METAL) {
+            m.put("VOXY_MERGE_LIMIT", Integer.toString(SharedIndexBuffer.QUAD_CAPACITY));
+        }
         m.put("TRANSLUCENT_WRITE_BASE", "1024");
         m.put("TEMPORAL_OFFSET", Integer.toString(TEMPORAL_OFFSET));
         m.put("TRANSLUCENT_DISTANCE_BUFFER_BINDING", "7");

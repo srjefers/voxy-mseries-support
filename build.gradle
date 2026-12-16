@@ -303,6 +303,8 @@ java {
 }
 
 jar {
+    exclude "me/cortex/voxy/tools/**"
+    exclude "assets/voxy/shaders/lod/gl46/test/**"
     from("LICENSE") {
         rename { "${it}_${project.archives_base_name}"}
     }
@@ -703,5 +705,31 @@ tasks.register('testVulkanClear', JavaExec) {
     def moltenVkIcd = file('/opt/homebrew/etc/vulkan/icd.d/MoltenVK_icd.json')
     if (moltenVkIcd.exists()) {
         environment 'VK_ICD_FILENAMES', moltenVkIcd.absolutePath
+    }
+}
+
+tasks.register('testNearFirst', JavaExec) {
+    group = 'verification'
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'me.cortex.voxy.client.core.rendering.NearFirstRegression'
+}
+
+dependencies {
+    testImplementation 'org.mockito:mockito-core:5.14.2'
+    testRuntimeOnly "org.lwjgl:lwjgl-glfw:$lwjglVersion:natives-macos-arm64"
+    testRuntimeOnly "org.lwjgl:lwjgl-opengl:$lwjglVersion:natives-macos-arm64"
+}
+
+[testTerrainCommands: 'interop.TerrainCommandRegressionTest',
+ testAsyncLoading: 'rendering.hierachical.AsyncRegressionTest',
+ testMipConcurrency: 'model.MipConcurrencyRegressionTest',
+ testModelAtlas: 'model.ModelAtlasRegression'].each { name, entry ->
+    tasks.register(name, JavaExec) {
+        group = 'verification'
+        dependsOn testClasses
+        classpath = sourceSets.test.runtimeClasspath
+        mainClass = "me.cortex.voxy.client.core.${entry}"
+        jvmArgs '-XstartOnFirstThread'
     }
 }
