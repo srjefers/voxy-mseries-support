@@ -721,7 +721,8 @@ dependencies {
     testRuntimeOnly "org.lwjgl:lwjgl-opengl:$lwjglVersion:natives-macos-arm64"
 }
 
-[testAsyncLoading: 'rendering.hierachical.AsyncRegressionTest',
+[testTerrainCommands: 'interop.TerrainCommandRegressionTest',
+ testAsyncLoading: 'rendering.hierachical.AsyncRegressionTest',
  testMipConcurrency: 'model.MipConcurrencyRegressionTest',
  testModelAtlas: 'model.ModelAtlasRegression'].each { name, entry ->
     tasks.register(name, JavaExec) {
@@ -732,4 +733,3 @@ dependencies {
         jvmArgs '-XstartOnFirstThread'
     }
 }
-
