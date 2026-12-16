@@ -14,8 +14,12 @@ public class MipGen {
     static {
         if (MODEL_TEXTURE_SIZE>16) throw new IllegalStateException("TODO: THIS MUST BE UPDATED, IT CURRENTLY ASSUMES 16 OR SMALLER SIZE");
     }
-    private static final short[] SCRATCH = new short[MODEL_TEXTURE_SIZE*MODEL_TEXTURE_SIZE];
-    private static final ByteArrayFIFOQueue QUEUE = new ByteArrayFIFOQueue(MODEL_TEXTURE_SIZE*MODEL_TEXTURE_SIZE);
+    private static final class Scratch {
+        final short[] distance = new short[MODEL_TEXTURE_SIZE * MODEL_TEXTURE_SIZE];
+        final ByteArrayFIFOQueue queue = new ByteArrayFIFOQueue(distance.length);
+    }
+
+    private static final ThreadLocal<Scratch> LOCAL = ThreadLocal.withInitial(Scratch::new);
 
     private static long getOffset(int bx, int by, int i) {
         bx += i&(MODEL_TEXTURE_SIZE-1);
@@ -24,43 +28,48 @@ public class MipGen {
     }
 
     private static void solidify(long baseAddr, byte msk) {
+        if (msk == 0) return;
+        var scratch = LOCAL.get();
+        var distance = scratch.distance;
+        var queue = scratch.queue;
+        queue.clear();
         for (int idx = 0; idx < 6; idx++) {
             if (((msk>>idx)&1)==0) continue;
             int bx = (idx>>1)*MODEL_TEXTURE_SIZE;
             int by = (idx&1)*MODEL_TEXTURE_SIZE;
             long cAddr = baseAddr + (long)(bx+by*MODEL_TEXTURE_SIZE*3)*4;
-            Arrays.fill(SCRATCH, (short) -1);
+            Arrays.fill(distance, (short) -1);
             for (int y = 0; y<MODEL_TEXTURE_SIZE;y++) {
                 for (int x = 0; x<MODEL_TEXTURE_SIZE;x++) {
                     int colour = MemoryUtil.memGetInt(cAddr+(x+y*MODEL_TEXTURE_SIZE*3)*4);
                     if ((colour&0xFF000000)!=0) {
                         int pos = x+y*MODEL_TEXTURE_SIZE;
-                        SCRATCH[pos] = ((short)pos);
-                        QUEUE.enqueue((byte) pos);
+                        distance[pos] = ((short)pos);
+                        queue.enqueue((byte) pos);
                     }
                 }
             }
 
-            while (!QUEUE.isEmpty()) {
-                int pos = Byte.toUnsignedInt(QUEUE.dequeueByte());
+            while (!queue.isEmpty()) {
+                int pos = Byte.toUnsignedInt(queue.dequeueByte());
                 int x = pos&(MODEL_TEXTURE_SIZE-1);
                 int y = pos/MODEL_TEXTURE_SIZE;//this better be turned into a bitshift
-                short newVal = (short) (SCRATCH[pos]+(short) 0x0100);
+                short newVal = (short) (distance[pos]+(short) 0x0100);
                 for (int D = 3; D!=-1; D--) {
                     int d = 2*(D&1)-1;
                     int x2 = x+(((D&2)==2)?d:0);
                     int y2 = y+(((D&2)==0)?d:0);
                     if (x2<0||x2>=MODEL_TEXTURE_SIZE||y2<0||y2>=MODEL_TEXTURE_SIZE) continue;
                     int pos2 = x2+y2*MODEL_TEXTURE_SIZE;
-                    if ((newVal&0xFF00)<(SCRATCH[pos2]&0xFF00)) {
-                        SCRATCH[pos2] = newVal;
-                        QUEUE.enqueue((byte) pos2);
+                    if ((newVal&0xFF00)<(distance[pos2]&0xFF00)) {
+                        distance[pos2] = newVal;
+                        queue.enqueue((byte) pos2);
                     }
                 }
             }
 
             for (int i = 0; i < MODEL_TEXTURE_SIZE*MODEL_TEXTURE_SIZE; i++) {
-                int d = Short.toUnsignedInt(SCRATCH[i]);
+                int d = Short.toUnsignedInt(distance[i]);
                 if ((d&0xFF00)!=0) {
                     int c = MemoryUtil.memGetInt(baseAddr+getOffset(bx, by, d&0xFF)*4)&0x00FFFFFF;
                     MemoryUtil.memPutInt(baseAddr+getOffset(bx, by, i)*4, c);

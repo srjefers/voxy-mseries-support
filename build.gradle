@@ -720,6 +720,7 @@ dependencies {
 }
 
 [testAsyncLoading: 'rendering.hierachical.AsyncRegressionTest',
+ testMipConcurrency: 'model.MipConcurrencyRegressionTest',
  testModelAtlas: 'model.ModelAtlasRegression'].each { name, entry ->
     tasks.register(name, JavaExec) {
         group = 'verification'
