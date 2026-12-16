@@ -1077,6 +1077,7 @@ public class ModelFactory {
         modelFlags |= METAL_LEAVES && blockState.getBlock() instanceof LeavesBlock?128:0;//Metal leaves, H4 (LOD brightness on leaves only, quads.frag); never set on GL
 
         //modelFlags |= blockRenderLayer == RenderLayer.getSolid()?0:1;// should discard alpha
+        modelFlags |= isFluid ? 256 : 0; // Bit 8, after the Metal leaf flag
         MemoryUtil.memPutInt(uploadPtr, modelFlags); uploadPtr += 4;
 
 

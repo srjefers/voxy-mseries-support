@@ -24,6 +24,11 @@ uint extractBiomeId(uint64_t quad) {
     return Eu32(quad, 9, 46);
 }
 
+//Blocks between a coarse fluid cell's top and its physical surface (0 at LOD 0)
+uint extractFluidSurfaceGap(uint64_t quad) {
+    return Eu32(quad, 4, 42);
+}
+
 uint extractLightId(uint64_t quad) {
     return Eu32(quad, 8, 55);
 }
@@ -67,6 +72,10 @@ uint extractStateId(ivec2 quad) {
 
 uint extractBiomeId(ivec2 quad) {
     return Eu32v(quad, 9, 46);
+}
+
+uint extractFluidSurfaceGap(ivec2 quad) {
+    return Eu32v(quad, 4, 42);
 }
 
 uint extractLightId(ivec2 quad) {

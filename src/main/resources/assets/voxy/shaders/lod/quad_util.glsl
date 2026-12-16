@@ -43,7 +43,23 @@ struct QuadData {
     vec3 basePoint;
     vec2 quadSizeAddin;
     vec2 uvCorner;
+    //Quad origin in section-local cell units (ambient occlusion lookups)
+    vec3 localBase;
+    //Cross vegetation side face: the mesher emits only north and west faces, which become the two diagonals
+    bool plantCross;
+    vec3 cellOrigin;
 };
+
+// Preserve the horizontal crop used by the UVs. Only move the depth
+// coordinate onto the diagonal, or narrow flowers stretch to cell width.
+vec3 plantCrossPoint(in QuadData quad, vec3 point) {
+    if (quad.axis == 1u) {
+        point.z = quad.cellOrigin.z + (point.x - quad.cellOrigin.x);
+    } else {
+        point.x = quad.cellOrigin.x + quad.lodScale - (point.z - quad.cellOrigin.z);
+    }
+    return point;
+}
 
 uint makeQuadFlags(uint faceData, uint modelId, ivec2 quadSize, const in BlockModel model, uint face) {
     //bit: 0-use cuttout, 1-dont use mipmaps, 2|3-tint state, 4|6-face, 8|11-width, 12|15-height, 16|31-model id
@@ -151,6 +167,17 @@ uvec3 makeRemainingAttributes(const in BlockModel model, const in Quad quad, uin
 
     tinting.rgb *= computeDirectionalFaceTint(isShaded, face);
 
+#ifdef VOXY_LOD_AO
+    // Low light nibble is sky exposure. Keep torch-only surfaces and vegetation unchanged.
+    if (isShaded && !modelIsPlantCross(model)) {
+        uint sky = lighting & 15u;
+        addin |= sky << 21;
+        if (face == 4u || face == 5u) {
+            float east = face == 5u ? 1.0 : -1.0;
+            tinting.rgb *= 1.0 + east * voxyLodParams2.y * float(sky) * (0.1 / 15.0);
+        }
+    }
+#endif
     attributes.x = packVec4(tinting);
     attributes.y = conditionalTinting;
     attributes.z = addin|(face<<8);
@@ -194,10 +221,7 @@ void setupQuad(out QuadData quad, const in Quad rawQuad, uvec2 sPos, bool genera
     }
 
     vec4 faceSize = getFaceSize(faceData);
-    #ifdef USE_SINGLE_TRI
-    faceSize *= 2;
-    #endif
-    vec3 quadStart = extractPos(rawQuad);
+
     float depthOffset = extractFaceIndentation(faceData);
     #ifdef VOXY_LOD_ABS_INDENT
     // Metal fix (2026-07-03): the model-space indent gets multiplied by
@@ -226,9 +250,46 @@ void setupQuad(out QuadData quad, const in Quad rawQuad, uvec2 sPos, bool genera
         depthOffset /= lodScale;
     }
     #endif
-    quadStart += swizzelDataAxis(face>>1, vec3(faceSize.xz, mix(depthOffset, 1-depthOffset, float(face&1u))));
+    // Coarse fluid surfaces: a level-L fluid cell spans 2^L blocks, but the source surface can sit
+    // below its top. The mipper records that drop (in blocks, quad bits 42..45); lower the top plane
+    // by it and end fluid walls at that same plane, so LOD rings and the vanilla boundary share one
+    // water height instead of stepping up by up to 2^L-1 blocks.
+    #ifdef VOXY_METAL_BI_FIX
+    if (modelIsFluid(model)) {
+        float surfaceDrop = float(extractFluidSurfaceGap(rawQuad))/lodScale;
+        if (face == 1u) {
+            depthOffset += surfaceDrop;
+        } else if ((face>>1) != 0u) {
+            bool vertical0 = (face>>1) == 2u;// X faces carry height in faceSize.xy, Z faces in faceSize.zw
+            float wallStart = vertical0 ? faceSize.x : faceSize.z;
+            float wallTop = wallStart + (vertical0 ? faceSize.y : faceSize.w);
+            uint topData = model.faceData[1];
+            if (topData != 0xFFFFFFFFu) {
+                float topIndent = extractFaceIndentation(topData);
+                #ifdef VOXY_LOD_ABS_INDENT
+                topIndent /= lodScale;
+                #endif
+                wallTop = 1.0 - topIndent;
+            }
+            float wallSize = max(wallTop - surfaceDrop - wallStart, 0.0);
+            if (vertical0) {
+                faceSize.y = wallSize;
+            } else {
+                faceSize.w = wallSize;
+            }
+        }
+    }
+    #endif
+    #ifdef USE_SINGLE_TRI
+    faceSize *= 2;
+    #endif
+    vec3 cellPos = extractPos(rawQuad);
+    vec3 quadStart = cellPos + swizzelDataAxis(face>>1, vec3(faceSize.xz, mix(depthOffset, 1-depthOffset, float(face&1u))));
 
     quad.lodScale = lodScale;
+    quad.localBase = quadStart;
+    quad.plantCross = modelIsPlantCross(model) && (face>>1) != 0u;
+    quad.cellOrigin = (cellPos*lodScale)+vec3(baseSection*32);
     quad.axis = face>>1;
     quad.basePoint = (quadStart*lodScale)+vec3(baseSection*32);//Metal fix: baseSection can be negative, see screenspace.glsl
     #if defined(VOXY_LOD_STEP_ALL) && defined(VOXY_LOD_ABS_INDENT)
@@ -251,7 +312,7 @@ void setupQuad(out QuadData quad, const in Quad rawQuad, uvec2 sPos, bool genera
     // at distances where a block is a pixel or less. Steps between two coarse
     // levels (1/2, 2/3...) are unchanged. VOXY_LOD_STEP=water keeps only the
     // H10 water rule, =0 (or VOXY_LOD_WATER_STEP=0) disables both.
-    if (lodLevel != 0u) {
+    if (lodLevel != 0u && !modelIsFluid(model)) {
         quad.basePoint.y -= 1.0;
     }
     #elif defined(VOXY_LOD_WATER_STEP) && defined(VOXY_LOD_ABS_INDENT) && defined(TRANSLUCENT)
@@ -267,7 +328,7 @@ void setupQuad(out QuadData quad, const in Quad rawQuad, uvec2 sPos, bool genera
     // farther level is never higher than the finer one, so any remaining
     // step faces away from the camera and hides nothing.
     // VOXY_LOD_WATER_STEP=0 reverts.
-    if (face == 1u && lodLevel != 0u && depthOffset > 0.0) {
+    if (face == 1u && lodLevel != 0u && !modelIsFluid(model) && depthOffset > 0.0) {
         quad.basePoint.y -= 1.0;
     }
     #endif
@@ -279,9 +340,14 @@ void setupQuad(out QuadData quad, const in Quad rawQuad, uvec2 sPos, bool genera
     quad.uvCorner = faceSize.xz;
 }
 
+vec3 getQuadCornerLocal(in QuadData quad, uint cornerId) {
+    return quad.localBase + swizzelDataAxis(quad.axis, vec3(quad.quadSizeAddin*vec2((cornerId>>1)&1u, cornerId&1u), 0));
+}
+
 vec4 getQuadCornerPos(in QuadData quad, uint cornerId) {
     vec2 cornerMask = vec2((cornerId>>1)&1u, cornerId&1u)*quad.lodScale;
     vec3 point = quad.basePoint + swizzelDataAxis(quad.axis,vec3(quad.quadSizeAddin*cornerMask,0));
+    if (quad.plantCross) point = plantCrossPoint(quad, point);
     vec4 pos = MVP * vec4(point, 1.0f);
     pos.xy += taaOffset*pos.w;
     return pos;

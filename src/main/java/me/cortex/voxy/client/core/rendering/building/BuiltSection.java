@@ -41,6 +41,12 @@ public final class BuiltSection {
         }
     }
 
+    /** Quads precede optional trailing per-section data; offsets[8], when present, marks where they end. */
+    public int quadCount() {
+        if (this.offsets != null && this.offsets.length > 8) return this.offsets[8];
+        return this.geometryBuffer == null ? 0 : (int) (this.geometryBuffer.size / 8);
+    }
+
     public BuiltSection clone() {
         return new BuiltSection(this.position, this.childExistence, this.aabb, this.geometryBuffer!=null?this.geometryBuffer.copy():null, this.offsets!=null?Arrays.copyOf(this.offsets, this.offsets.length):null);
     }

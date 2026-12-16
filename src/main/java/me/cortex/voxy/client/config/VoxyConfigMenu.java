@@ -118,6 +118,10 @@ public class VoxyConfigMenu implements ConfigEntryPoint {
                                         }, "voxy:rendering", RENDER_RELOAD)//fork: see above
                         ), new Group(
                                 new BoolOption(
+                                        "voxy:directional_lighting",
+                                        Component.translatable("voxy.config.general.directional_lighting"),
+                                        () -> CFG.directionalLighting, v -> CFG.directionalLighting = v),
+                                new BoolOption(
                                         "voxy:eviromental_fog",
                                         Component.translatable("voxy.config.general.environmental_fog"),
                                         ()->CFG.useEnvironmentalFog, v->CFG.useEnvironmentalFog=v)

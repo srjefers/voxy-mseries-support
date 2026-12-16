@@ -85,7 +85,7 @@ public class BasicSectionGeometryManager extends AbstractSectionGeometryManager 
             throw new IllegalStateException("Unable to upload section geometry as geometry buffer is full");
         }
         //8 bytes per quad
-        return new SectionMeta(geometry.position, geometry.aabb, geometryPtr, (int) (geometry.geometryBuffer.size/8), geometry.offsets, geometry.childExistence);
+        return new SectionMeta(geometry.position, geometry.aabb, geometryPtr, geometry.quadCount(), geometry.offsets, geometry.childExistence);
     }
 
     //TODO: move child existence to and external thing to not get confused

@@ -98,7 +98,10 @@ public class RenderDataFactory {
     private final long[] neighboringFaces = new long[32*32*6];
     //private final int[] neighboringOpaqueMasks = new int[32*6];
 
-    private final int[] opaqueMasks = new int[32*32];
+    // The first 1024 words are already the occupancy layout. Append
+    // border words in place so upload needs no native staging allocation.
+    public static final int OCCUPANCY_WORDS = 1024 + 6 * 32;
+    private final int[] opaqueMasks = new int[OCCUPANCY_WORDS];
     private final int[] nonOpaqueMasks = new int[32*32];
     private final int[] fluidMasks = new int[32*32];//Used to separately mesh fluids, allowing for fluid + blockstate
 
@@ -237,6 +240,48 @@ public class RenderDataFactory {
         }
     }
 
+    /**
+     * Near Metal sections append their solid-block occupancy after the quads so the shaders-off fragment
+     * stage can compute vanilla corner ambient occlusion per pixel (no CPU lighting pass, greedy merging
+     * untouched). Words: 1024 core words (word y*32+z, bit x), then six 32-word neighbor layers in the
+     * order -x,+x,-y,+y,-z,+z (x layers: word y bit z; y layers: word z bit x; z layers: word y bit x).
+     * Edge and corner neighbors are not stored and read as open.
+     */
+    private static final boolean METAL =
+            me.cortex.voxy.client.core.gpu.RenderBackendFactory.get().getType()
+                    == me.cortex.voxy.client.core.gpu.BackendType.METAL;
+    public static final boolean EMIT_OCCUPANCY = METAL && !"0".equals(System.getenv("VOXY_LOD_AO"));
+    /** Coarser levels are far enough that a one-block occlusion band is below a pixel. */
+    private static final int OCCUPANCY_MAX_LEVEL = parseEnvInt("VOXY_LOD_AO_LEVELS", 2);
+
+    private boolean buildOccupancy(int acquiredNeighbors) {
+        boolean any = false;
+        for (int i = 0; i < 1024; i++) {
+            if (this.opaqueMasks[i] != 0) {
+                any = true;
+                break;
+            }
+        }
+        for (int layer = 0; layer < 6; layer++) {
+            // generateMesh clears all masks, including unacquired borders.
+            if (!CHECK_NEIGHBOR_FACE_OCCLUSION || (acquiredNeighbors & (1 << layer)) == 0) continue;
+            int base = 1024 + layer * 32;
+            for (int w = 0; w < 32; w++) {
+                int word = 0;
+                for (int bit = 0; bit < 32; bit++) {
+                    long id = this.neighboringFaces[layer * 1024 + w * 32 + bit];
+                    int blockId = Mapper.getBlockId(id);
+                    if (blockId == 0) continue;
+                    int modelId = this.modelMan.getModelId(blockId);
+                    if (ModelQueries.isFullyOpaque(this.modelMan.getModelMetadataFromClientId(modelId))) word |= 1 << bit;
+                }
+                this.opaqueMasks[base + w] = word;
+                any |= word != 0;
+            }
+        }
+        return any;
+    }
+
     private final Mesher blockMesher = new Mesher();
     private final Mesher seondaryblockMesher = new Mesher();//Used for dual non-opaque geometry
 
@@ -277,7 +322,23 @@ public class RenderDataFactory {
         return type;
     }
 
-    private static long packPartialQuadData(int modelId, long state, long metadata) {
+    /** Overworld sea surface (water fills y < 63). */
+    private static final int SEA_SURFACE_Y = parseEnvInt("VOXY_LOD_SEA_SURFACE", 63);
+    /**
+     * Blocks between a coarse fluid cell's top and its surface. Cells the mipper recorded keep their value.
+     * Unrecorded coarse water (caches built before surface data, or coarse sections written directly by
+     * add-ons such as seed generators) whose cell spans sea level is drawn at sea level, where open water
+     * meets vanilla and finer LODs; anything else keeps the old full-cell top.
+     */
+    private int fluidSurfaceGap(long block, int lvl, int worldCellY) {
+        if (lvl == 0 || Mapper.hasKnownFluidSurface(block) || this.world == null) return Mapper.getFluidSurfaceGap(block);
+        long cellBottom = (long) worldCellY << lvl, cellTop = (long) (worldCellY + 1) << lvl;
+        if (cellBottom >= SEA_SURFACE_Y || cellTop <= SEA_SURFACE_Y) return Mapper.getFluidSurfaceGap(block);
+        if (!this.world.getMapper().isWater(block)) return Mapper.getFluidSurfaceGap(block);
+        return (int) Math.min(Mapper.MAX_FLUID_SURFACE_GAP, cellTop - SEA_SURFACE_Y);
+    }
+
+    private static long packPartialQuadData(int modelId, long state, long metadata, int fluidGap) {
         //This uses hardcoded data to shuffle things
         long lightAndBiome =  (state&((0x1FFL<<47)|(0xFFL<<56)))>>>1;
         lightAndBiome &= ModelQueries.isBiomeColoured(metadata)?-1:~(0x1FFL<<46);//46 not 47 because is already shifted by 1 THIS WASTED 4 HOURS ;-; aaaaaAAAAAA
@@ -285,11 +346,17 @@ public class RenderDataFactory {
 
         long quadData = lightAndBiome;
         quadData |= Integer.toUnsignedLong(modelId)<<26;
+        //Coarse fluid surface drop (quad bits 42..45, unused by the format; 0 for blocks without fluid). Part of the
+        // merge key, so cells whose surfaces sit at different heights are never greedy-merged.
+        quadData |= Integer.toUnsignedLong(fluidGap)<<42;
         quadData |= getQuadTyping(metadata);//Returns the typing already shifted by 1
         return quadData;
     }
 
-    private int prepareSectionData(final long[] rawSectionData, final int lvl) {
+    /** South and east face slots marked absent (0xFF), see {@link ModelQueries#faceExists}. */
+    private static final long PLANT_SKIPPED_FACES = (0xFFL << (8 * 3)) | (0xFFL << (8 * 5));
+
+    private int prepareSectionData(final long[] rawSectionData, final int lvl, final int sectionCellY) {
         final var sectionData = this.sectionData;
         final var rawModelIds = this.modelMan._unsafeRawAccess();
         final boolean cullPlants = CULL_FAR_PLANTS && lvl >= PLANT_CULL_MIN_LVL;
@@ -327,7 +394,16 @@ public class RenderDataFactory {
                     sectionData[i * 2] = (block&(0xFFL<<56))>>>1;
                     sectionData[i * 2 + 1] = 0;
                 } else {
-                    sectionData[i * 2] = packPartialQuadData(modelId, block, modelMetadata);
+                    int fluidGap = (ModelQueries.isFluid(modelMetadata) || ModelQueries.containsFluid(modelMetadata))
+                            ? this.fluidSurfaceGap(block, lvl, sectionCellY + (i >> 10)) : 0;
+                    sectionData[i * 2] = packPartialQuadData(modelId, block, modelMetadata, fluidGap);
+                    if (METAL && ModelFactory.PLANT_CROSS && ModelQueries.isPlant(modelMetadata)) {
+                        //Plants are drawn as per-cell diagonal crosses from their north and west faces; alternate bit 63
+                        // (unused by the quad format) over x^z so they never merge horizontally, while vertical stacks
+                        // still merge. The south and east faces would repeat the same diagonals, so they are not meshed.
+                        sectionData[i * 2] |= (long) (((i & 31) ^ ((i >> 5) & 31)) & 1) << 63;
+                        modelMetadata |= PLANT_SKIPPED_FACES;
+                    }
                     sectionData[i * 2 + 1] = modelMetadata;
 
                     long msk = 1L << (i & 63);
@@ -1727,7 +1803,7 @@ public class RenderDataFactory {
         Arrays.fill(this.fluidMasks, 0);
 
         //Prepare everything
-        int neighborMsk = this.prepareSectionData(section._unsafeGetRawDataArray(), section.lvl);
+        int neighborMsk = this.prepareSectionData(section._unsafeGetRawDataArray(), section.lvl, section.y * 32);
         if (neighborMsk>>31!=0) {//We failed to get everything so throw exception
             DIAG_GEN_PREPARE_THROW.incrementAndGet();
             throw new IdNotYetComputedException(neighborMsk&(~(1<<31)), true);
@@ -1765,8 +1841,9 @@ public class RenderDataFactory {
             throw new IllegalStateException();
         }
 
-        int[] offsets = new int[8];
-        var buff = new MemoryBuffer(this.quadCount * 8L);
+        boolean occupancy = EMIT_OCCUPANCY && section.lvl <= OCCUPANCY_MAX_LEVEL && this.buildOccupancy(neighborMsk);
+        int[] offsets = new int[occupancy ? 9 : 8];
+        var buff = new MemoryBuffer(this.quadCount * 8L + (occupancy ? OCCUPANCY_WORDS * 4L : 0));
         long ptr = buff.address;
         int coff = 0;
         for (int buffer = 0; buffer < 8; buffer++) {// translucent, double sided quads, 6 faces
@@ -1790,6 +1867,13 @@ public class RenderDataFactory {
         //if (this.maxX<=this.minX||this.maxY<=this.minY||this.maxZ<=this.minZ) {
         //    throw new IllegalStateException("AABB bounds are not valid");
         //}
+
+        if (occupancy) {
+            //Quads end at offsets[8]; the solid-block occupancy follows them (see OCCUPANCY_WORDS)
+            offsets[8] = coff;
+            MemoryUtil.memIntBuffer(ptr + coff * 8L, OCCUPANCY_WORDS).put(this.opaqueMasks);
+            aabb |= 1<<30;
+        }
 
         return new BuiltSection(section.key, section.getNonEmptyChildren(), aabb, buff, offsets);
     }

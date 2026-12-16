@@ -41,7 +41,7 @@ layout(binding = 0, std140) readonly buffer SceneUniform {
     vec4 voxyLodParams;
     // 2026-07-03 (vx contract): x = translucent near-cull distance in blocks
     // (MC render distance - margin; 0 disables — see VOXY_TRANS_NEAR_CULL in
-    // quads.frag). yzw reserved. Same GL-no-op contract as voxyLodParams.
+    // quads.frag). y = signed east-west sunlight, zw reserved. Same GL-no-op contract as voxyLodParams.
     vec4 voxyLodParams2;
 };
 
@@ -128,7 +128,8 @@ layout(binding = MODEL_COLOUR_BUFFER_BINDING, std430) readonly restrict buffer M
 #define POSITION_SCRATCH_ACCESS readonly
 #endif
 layout(binding = POSITION_SCRATCH_BINDING, std430) POSITION_SCRATCH_ACCESS restrict buffer PositionScratchBuffer {
-    uvec2 positionBuffer[];
+    // xy: packed section position; z: (index of the section's occupancy element)+1, 0 = none; w: reserved
+    uvec4 positionBuffer[];
 };
 #endif
 

@@ -132,7 +132,7 @@ public class BasicAsyncGeometryManager implements IGeometryManager {
         }
         this.heapRemoveUploads.remove(addr);
         //Create Meta
-        return new SectionMeta(section.position, section.aabb, addr, size, section.offsets, section.childExistence);
+        return new SectionMeta(section.position, section.aabb, addr, section.quadCount(), section.offsets, section.childExistence);
     }
 
     @Override
