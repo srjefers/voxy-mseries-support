@@ -25,6 +25,8 @@
   "voxy.config.general.renderDistance": "Render distance",
   "voxy.config.general.renderDistance.tooltip": "Render distance of voxy in chunks",
 
+  "voxy.config.general.directional_lighting": "Directional LOD lighting",
+  "voxy.config.general.directional_lighting.tooltip": "Sunlight brightens east and west slopes and casts short shadows beside walls. Requires Metal, smooth lighting and no shader pack.",
   "voxy.config.general.environmental_fog": "Enable environmental fog",
   "voxy.config.general.environmental_fog.tooltip": "Enables or disables voxy rendering environmental fog",
 

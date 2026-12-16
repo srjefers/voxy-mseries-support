@@ -135,7 +135,9 @@ public class Mipper {
         for (int i = 0; i < 8; i++) {
             if (score[i] < 0) continue;
             int rank = ((i & 0b010) << 1) | ((i & 0b100) >> 1) | (i & 0b001);// y<<2 | x<<1 | z: top layer first
-            int key = (score[i] << 4) | ((uncovered[i] ? 1 : 0) << 3) | rank;
+            // At equal scores, a surface reaching the cell top beats recessed water.
+            int full = Mapper.getFluidSurfaceGap(c[i]) == 0 ? 1 : 0;
+            int key = (score[i] << 5) | ((uncovered[i] ? 1 : 0) << 4) | (full << 3) | rank;
             if (key > bestKey) {
                 bestKey = key;
                 best = i;
@@ -150,6 +152,57 @@ public class Mipper {
             id = Mapper.composeMappingId((byte) Mapper.getLightId(id), cube, Mapper.getBiomeId(id));
         }
         return id;
+    }
+
+    /**
+     * Mips eight children of {@code childSize} blocks each (I{x}{y}{z}; y=1 is the upper half).
+     * A fluid representative records how far below the parent cell's top the highest fluid
+     * surface among the children sits, so coarse water is drawn at the source height instead of
+     * filling the whole cell (the step that showed up as seams at every LOD ring).
+     */
+    public static long mip(long I000, long I100, long I001, long I101,
+                           long I010, long I110, long I011, long I111,
+                           Mapper mapper, int childSize) {
+        long selected = mip(I000, I100, I001, I101, I010, I110, I011, I111, mapper);
+        if (!SURFACE_RULE || Mapper.isAir(selected)) {
+            return selected;
+        }
+        if (!mapper.hasFluid(selected)) {
+            //Opacity selection lets a seafloor anywhere in the cell replace the water above it, so
+            // shallow seas became solid land at the cell top in the coarse rings. When the top-most
+            // occupied half of the cell is entirely fluid, its surface is what is seen: keep the fluid.
+            boolean upperOccupied = !(Mapper.isAir(I010) && Mapper.isAir(I110) && Mapper.isAir(I011) && Mapper.isAir(I111));
+            if (upperOccupied) {
+                if (!allFluidOrAir(mapper, I010, I110, I011, I111)) return selected;
+                selected = mip(0, 0, 0, 0, I010, I110, I011, I111, mapper);
+            } else {
+                if (!allFluidOrAir(mapper, I000, I100, I001, I101)) return selected;
+                selected = mip(I000, I100, I001, I101, 0, 0, 0, 0, mapper);
+            }
+        }
+        int gap = minFluidGap(mapper, I010, I110, I011, I111);
+        if (gap == Integer.MAX_VALUE) {
+            //No fluid in the upper half, the surface is in the lower half
+            gap = minFluidGap(mapper, I000, I100, I001, I101) + childSize;
+        }
+        return Mapper.withFluidSurfaceGap(selected, gap);
+    }
+
+    private static boolean allFluidOrAir(Mapper mapper, long a, long b, long c, long d) {
+        return fluidOrAir(mapper, a) && fluidOrAir(mapper, b) && fluidOrAir(mapper, c) && fluidOrAir(mapper, d);
+    }
+
+    private static boolean fluidOrAir(Mapper mapper, long child) {
+        return Mapper.isAir(child) || mapper.hasFluid(child);
+    }
+
+    /** Smallest recorded surface gap among the fluid children, or {@link Integer#MAX_VALUE} when none hold fluid. */
+    private static int minFluidGap(Mapper mapper, long a, long b, long c, long d) {
+        return Math.min(Math.min(fluidGap(mapper, a), fluidGap(mapper, b)), Math.min(fluidGap(mapper, c), fluidGap(mapper, d)));
+    }
+
+    private static int fluidGap(Mapper mapper, long child) {
+        return mapper.hasFluid(child) ? Mapper.getFluidSurfaceGap(child) : Integer.MAX_VALUE;
     }
 
     //TODO: compute the opacity of the block then mip w.r.t those blocks

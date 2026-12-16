@@ -19,6 +19,10 @@
 #import <voxy:lod/gl46/bindings.glsl>
 #import <voxy:lod/quad_util.glsl>
 
+#ifdef VOXY_LOD_AO
+layout(location = 5) out vec3 voxyAoPos;
+layout(location = 6) out flat uint voxyAoBase;
+#endif
 layout(location = 0) out flat uvec4 interData;
 #ifndef USE_NV_BARRY
 #ifdef VOXY_LOD_UV_CENTROID
@@ -102,9 +106,13 @@ void main() {
 #else
     uint baseInstanceFix = uint(gl_BaseInstance);
 #endif
-    setupQuad(quad, quadData[uint(gl_VertexID)>>2], positionBuffer[baseInstanceFix], (gl_VertexID&3) == 1);
+    setupQuad(quad, quadData[uint(gl_VertexID)>>2], positionBuffer[baseInstanceFix].xy, (gl_VertexID&3) == 1);
 
     uint cornerId = gl_VertexID&3;
+    #ifdef VOXY_LOD_AO
+    voxyAoPos = getQuadCornerLocal(quad, cornerId);
+    voxyAoBase = quad.plantCross ? 0u : positionBuffer[baseInstanceFix].z;
+    #endif
     gl_Position = getQuadCornerPos(quad, cornerId);
 
 #ifdef VOXY_WATER_DEPTH_BIAS
@@ -133,6 +141,7 @@ void main() {
     // baseSectionPos-anchored frame.
     vec2 cornerMask = vec2((cornerId>>1)&1u, cornerId&1u)*quad.lodScale;
     vec3 cornerPoint = quad.basePoint + swizzelDataAxis(quad.axis, vec3(quad.quadSizeAddin*cornerMask, 0));
+    if (quad.plantCross) cornerPoint = plantCrossPoint(quad, cornerPoint);
     voxyFogDist = length(cornerPoint - cameraSubPos);
     #if defined(VOXY_TRANS_NEAR_CULL) && defined(VOXY_TRANS_NEAR_CULL_XZ)
     voxyCamRelXZ = cornerPoint.xz - cameraSubPos.xz;

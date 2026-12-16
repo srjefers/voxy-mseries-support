@@ -24,6 +24,9 @@ import me.cortex.voxy.common.Logger;
 import me.cortex.voxy.common.world.WorldEngine;
 import me.cortex.voxy.common.util.JomlCompat;
 import net.minecraft.client.Minecraft;
+import net.minecraft.world.attribute.EnvironmentAttributes;
+import me.cortex.voxy.client.config.VoxyConfig;
+import me.cortex.voxy.client.core.rendering.building.RenderDataFactory;
 import net.minecraft.core.Direction;
 import org.joml.Matrix4f;
 import org.lwjgl.system.MemoryUtil;
@@ -723,6 +726,11 @@ public class MDICSectionRenderer extends AbstractSectionRenderer<MDICViewport, B
                 // to LOD pixels (BSL deferred.glsl reads vxDepthTexOpaque),
                 // so the interim darkening would double-darken — neutral.
                 boolean vxContract = me.cortex.voxy.client.core.util.IrisUtil.vxContractActive();
+                if (!vxContract && RenderDataFactory.EMIT_OCCUPANCY && !opaqueDefines.containsKey("PATCHED_SHADER")
+                        && !me.cortex.voxy.client.core.util.IrisUtil.irisShaderPackEnabled()
+                        && Minecraft.getInstance().options.ambientOcclusion().get()) {
+                    opaqueDefines.put("VOXY_LOD_AO", "");
+                }
                 if (!vxContract) {
                     // H4: Sodium's AO darkens where blocks touch: inside a canopy a lot (measured x0.89-0.90 at
                     // level 0), flat open ground not at all (snow plains, sea ice, sand: x1.00). The flat 0.92 on
@@ -1011,6 +1019,23 @@ public class MDICSectionRenderer extends AbstractSectionRenderer<MDICViewport, B
         return m;
     }
 
+    // Minecraft's sun angle is in degrees. Morning light comes from +X.
+    // Fade at both the horizon and noon, where the horizontal cue vanishes.
+    private static float sunStrength(float degrees, float rain) {
+        double angle = Math.toRadians(degrees);
+        return (float) (-2 * Math.sin(angle) * Math.max(0, Math.cos(angle)) * (1 - rain));
+    }
+
+    private float directionalLight() {
+        if (this.backend.getType() != BackendType.METAL
+                || !VoxyConfig.CONFIG.directionalLighting) return 0;
+        var client = Minecraft.getInstance();
+        if (client.level == null || !client.level.dimensionType().hasSkyLight()) return 0;
+        float partial = client.getDeltaTracker().getGameTimeDeltaPartialTick(true);
+        float degrees = client.gameRenderer.getMainCamera().attributeProbe().getValue(EnvironmentAttributes.SUN_ANGLE, partial);
+        return sunStrength(degrees, client.level.getRainLevel(partial));
+    }
+
     private void uploadUniformBuffer(MDICViewport viewport) {
         long ptr = UploadStream.INSTANCE.upload(this.uniform, 0, 1024);
         long base = ptr;
@@ -1127,7 +1152,7 @@ public class MDICSectionRenderer extends AbstractSectionRenderer<MDICViewport, B
                         + "); VOXY_TRANS_NEAR_CULL_FULLRING=0 reverts to the -margin radius");
             }
             MemoryUtil.memPutFloat(lodBase + 16, nearCull);
-            MemoryUtil.memPutFloat(lodBase + 20, 0f);
+            MemoryUtil.memPutFloat(lodBase + 20, this.directionalLight());
             MemoryUtil.memPutFloat(lodBase + 24, 0f);
             MemoryUtil.memPutFloat(lodBase + 28, 0f);
         }

@@ -303,6 +303,8 @@ java {
 }
 
 jar {
+    exclude "me/cortex/voxy/tools/**"
+    exclude "assets/voxy/shaders/lod/gl46/test/**"
     from("LICENSE") {
         rename { "${it}_${project.archives_base_name}"}
     }
@@ -687,6 +689,35 @@ tasks.register('testVulkanTriangle', JavaExec) {
     if (moltenVkIcd.exists()) {
         environment 'VK_ICD_FILENAMES', moltenVkIcd.absolutePath
     }
+}
+
+dependencies {
+    testImplementation 'org.mockito:mockito-core:5.14.2'
+    testRuntimeOnly "org.lwjgl:lwjgl-glfw:$lwjglVersion:natives-macos-arm64"
+    testRuntimeOnly "org.lwjgl:lwjgl-opengl:$lwjglVersion:natives-macos-arm64"
+}
+
+def terrainChecks = [
+        testLodOcclusionMesh: 'client.core.rendering.LodOcclusionMeshRegressionTest',
+        testFluidSurfaceSeam: 'common.world.FluidSurfaceSeamRegressionTest',
+        testLegacyFluidSurfaceMesh: 'client.core.rendering.LegacyFluidSurfaceMeshRegressionTest',
+        testLodAmbientOcclusion: 'client.core.interop.LodAmbientOcclusionRegressionTest',
+        testPlantCross: 'client.core.interop.PlantCrossRegressionTest',
+        testFluidSurfaceHeight: 'client.core.interop.FluidSurfaceHeightRegressionTest'
+]
+terrainChecks.each { name, entry ->
+    tasks.register(name, JavaExec) {
+        group = 'verification'
+        dependsOn testClasses
+        classpath = sourceSets.test.runtimeClasspath
+        mainClass = "me.cortex.voxy.${entry}"
+        if (entry.contains('.interop.')) jvmArgs '-XstartOnFirstThread'
+    }
+}
+
+tasks.register('verifyMetalTerrain') {
+    group = 'verification'
+    dependsOn terrainChecks.keySet(), 'testShaderCompiler'
 }
 
 // M4 Stages B-D: full Vulkan clear-color render pass on MoltenVK.

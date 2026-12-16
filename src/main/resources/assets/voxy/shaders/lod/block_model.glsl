@@ -62,6 +62,8 @@ bool modelIsLeaves(BlockModel model) {
     return ((model.flagsA)&128u) != 0;
 }
 
+bool modelIsFluid(BlockModel model) { return (model.flagsA & 256u) != 0u; }
+
 bool modelIsShaded(BlockModel model) {
     return ((model.flagsA)&8u) != 0;
 }
