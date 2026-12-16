@@ -640,6 +640,7 @@ public class VoxyRenderSystem {
         if (viewport.width <= 0 || viewport.height <= 0) {//upstream d4acdaf1/1952d3df: only render on a valid viewport
             return;//logged once by setupViewport's guard (the GL Iris path reuses a viewport that was valid when built)
         }
+        me.cortex.voxy.client.core.rendering.util.AtlasMirror.beginFrame();
         this.renderGen.setCamera(viewport.cameraX, viewport.cameraZ);
 
         if (me.cortex.voxy.client.core.gpu.RenderBackendFactory.get().getType()

@@ -719,7 +719,8 @@ dependencies {
     testRuntimeOnly "org.lwjgl:lwjgl-opengl:$lwjglVersion:natives-macos-arm64"
 }
 
-[testAsyncLoading: 'rendering.hierachical.AsyncRegressionTest'].each { name, entry ->
+[testAsyncLoading: 'rendering.hierachical.AsyncRegressionTest',
+ testModelAtlas: 'model.ModelAtlasRegression'].each { name, entry ->
     tasks.register(name, JavaExec) {
         group = 'verification'
         dependsOn testClasses
