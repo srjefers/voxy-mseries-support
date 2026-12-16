@@ -27,6 +27,14 @@ public class RenderGenerationService {
 
     public static final AtomicInteger MESH_FAILED_COUNTER = new AtomicInteger();
     private static final AtomicInteger COUNTER = new AtomicInteger();
+    // Publish both camera coordinates atomically. Never mutate priorities
+    // while tasks are inside the heap. Retries use the latest position.
+    private volatile long cameraRegion;
+
+    public void setCamera(double x, double z) {
+        this.cameraRegion = WorldEngine.getWorldSectionId(4, (int) Math.floor(x / 512), 0, (int) Math.floor(z / 512));
+    }
+
     private static final class BuildTask {
         WorldSection section;
         final long position;
@@ -38,11 +46,16 @@ public class RenderGenerationService {
         private BuildTask(long position) {
             this.position = position;
         }
-        private void updatePriority() {
+        private void updatePriority(long camera) {
             int unique = COUNTER.incrementAndGet();
-            int lvl = WorldEngine.MAX_LOD_LAYER-WorldEngine.getLevel(this.position);
-            lvl = Math.min(lvl, 3);//Make the 2 highest quality have equal priority
-            this.priority = (((lvl*3L + Math.min(this.attempts, 3))*2 + this.addin) <<32) + Integer.toUnsignedLong(unique);
+            int shift = WorldEngine.MAX_LOD_LAYER - WorldEngine.getLevel(this.position);
+            int dx = Math.abs((WorldEngine.getX(this.position) >> shift) - WorldEngine.getX(camera));
+            int dz = Math.abs((WorldEngine.getZ(this.position) >> shift) - WorldEngine.getZ(camera));
+            // Keep parents first within each region band, but let local
+            // detail run before distant roots. Back off missing-model retries.
+            int band = Math.max(dx, dz);
+            int rank = band * 4 + Math.min(shift, 3) + Math.min(this.attempts, 3) * 3;
+            this.priority = ((rank * 2L + this.addin) << 32) | Integer.toUnsignedLong(unique);
             this.addin = 0;
         }
     }
@@ -273,7 +286,7 @@ public class RenderGenerationService {
                     shouldFreeSection = false;
                 }
 
-                task.updatePriority();
+                task.updatePriority(this.cameraRegion);
                 this.taskQueue.add(task);
                 this.taskQueueCount.incrementAndGet();
 
@@ -314,7 +327,7 @@ public class RenderGenerationService {
 
         if (isOurs[0]) {//If its not ours we dont care about it
             //Set priority and insert into queue and execute
-            task.updatePriority();
+            task.updatePriority(this.cameraRegion);
             this.taskQueue.add(task);
             this.taskQueueCount.incrementAndGet();
             this.service.execute();

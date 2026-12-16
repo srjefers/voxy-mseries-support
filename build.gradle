@@ -712,3 +712,20 @@ tasks.register('testNearFirst', JavaExec) {
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'me.cortex.voxy.client.core.rendering.NearFirstRegression'
 }
+
+dependencies {
+    testImplementation 'org.mockito:mockito-core:5.14.2'
+    testRuntimeOnly "org.lwjgl:lwjgl-glfw:$lwjglVersion:natives-macos-arm64"
+    testRuntimeOnly "org.lwjgl:lwjgl-opengl:$lwjglVersion:natives-macos-arm64"
+}
+
+[testAsyncLoading: 'rendering.hierachical.AsyncRegressionTest'].each { name, entry ->
+    tasks.register(name, JavaExec) {
+        group = 'verification'
+        dependsOn testClasses
+        classpath = sourceSets.test.runtimeClasspath
+        mainClass = "me.cortex.voxy.client.core.${entry}"
+        jvmArgs '-XstartOnFirstThread'
+    }
+}
+
