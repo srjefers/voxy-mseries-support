@@ -1,14 +1,11 @@
 package me.cortex.voxy.client.core.rendering.hierachical;
 
 import me.cortex.voxy.client.core.model.ModelBakerySubsystem;
-import me.cortex.voxy.client.core.rendering.RenderDistanceTracker;
 import me.cortex.voxy.client.core.rendering.building.RenderGenerationService;
 import me.cortex.voxy.common.thread.Service;
 import me.cortex.voxy.common.thread.ServiceManager;
 import me.cortex.voxy.common.world.WorldEngine;
 
-import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.Queue;
 
 import static org.mockito.Mockito.*;
@@ -20,8 +17,7 @@ final class StartupOrderRegression {
         var manager = mock(ServiceManager.class);
         when(manager.createService(any(), anyLong(), anyString(), any())).thenReturn(service);
         var jobs = new RenderGenerationService(mock(WorldEngine.class), mock(ModelBakerySubsystem.class), manager, false);
-        try { jobs.getClass().getMethod("setCamera", double.class, double.class).invoke(jobs, 345, -406); }
-        catch (NoSuchMethodException ignored) {}
+        jobs.setCamera(345, -406);
         long far = WorldEngine.getWorldSectionId(4, 30, 0, -1);
         long near = WorldEngine.getWorldSectionId(0, 11, 2, -13);
         long parent = WorldEngine.getWorldSectionId(4, 0, 0, -1);

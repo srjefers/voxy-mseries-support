@@ -236,12 +236,6 @@ public class AsyncNodeManager {
             if (this.workCounter.get() <= 0 || !this.running) {//No work
                 return;
             }
-            //This is a funny thing, wait a bit, this allows for better batching, but this thread is independent of everything else so waiting a bit should be mostly ok
-            try {
-                Thread.sleep(10);
-            } catch (InterruptedException e) {
-                throw new RuntimeException(e);
-            }
         }
 
         if (!this.running) {
@@ -561,10 +555,10 @@ public class AsyncNodeManager {
             throw new RuntimeException(this.uncaughtException);//Propagate internal exception
         }
         var results = (SyncResults)RESULT_HANDLE.getAndSet(this, null);//Acquire the results
-        LockSupport.unpark(this.thread);
         if (results == null) {//There are no new results to process, return
             return;
         }
+        LockSupport.unpark(this.thread);
         DIAG_TICK_WITH_RESULTS_COUNT.incrementAndGet();
         DIAG_LAST_TICK_SECTION_COUNT.set(results.geometrySectionCount);
         if (results.geometryUpload != null && !results.geometryUpload.dataUploadPoints.isEmpty()) {
