@@ -89,19 +89,32 @@ void main() {
         positionBuffer[drawId] = extractRawPos(meta);
         uvec4 counts = meta.b;
 
-        //TODO implicit command merging
-        uint msk = 0;
-        msk |= uint(((counts.y      &0xFFFFu)!=0) && (relative.y>-1))<<0;
-        msk |= uint((((counts.y>>16)&0xFFFFu)!=0) && (relative.y<1 ))<<1;
-        msk |= uint(((counts.z      &0xFFFFu)!=0) && (relative.z>-1))<<2;
-        msk |= uint((((counts.z>>16)&0xFFFFu)!=0) && (relative.z<1 ))<<3;
-        msk |= uint(((counts.w      &0xFFFFu)!=0) && (relative.x>-1))<<4;
-        msk |= uint((((counts.w>>16)&0xFFFFu)!=0) && (relative.x<1 ))<<5;
+        // Storage order is translucent, double-sided, down/up, north/south, west/east.
+        // All groups use the same drawId. A culled nonempty group leaves a gap
+        // in the vertex stream and must start a new draw on the other side.
+        bool visible[7] = bool[7](true, relative.y >= 0, relative.y <= 0,
+                relative.z >= 0, relative.z <= 0, relative.x >= 0, relative.x <= 0);
+        uvec2 ranges[7];
+        uint cmdCnt = 0u;
+        uint offset = ptr + (counts.x & 0xffffu);
+        for (uint i = 0u; i < 7u; ++i) {
+            uint group = i + 1u;
+            uint size = (counts[group >> 1] >> ((group & 1u) * 16u)) & 0xffffu;
+            if (size == 0u) continue;
+            if (visible[i]) {
+                bool append = false;
+                #ifdef VOXY_MERGE_LIMIT
+                if (cmdCnt != 0u) {
+                    uvec2 last = ranges[cmdCnt - 1u];
+                    append = last.x + last.y == offset && last.y + size <= uint(VOXY_MERGE_LIMIT);
+                    if (append) ranges[cmdCnt - 1u].y += size;
+                }
+                #endif
+                if (!append) ranges[cmdCnt++] = uvec2(offset, size);
+            }
+            offset += size;
+        }
 
-        msk |= uint(((counts.x>>16)&0xFFFFu)!=0)<<6;
-
-
-        uint cmdCnt = bitCount(msk);
         uint cmdPtr = atomicAdd(opaqueDrawCount, cmdCnt);
         // Clamp the opaque write cursor to the opaque region [0, MAX_OPAQUE_DRAWS).
         // The atomic is unbounded; a large render list can request more commands
@@ -124,9 +137,7 @@ void main() {
         uint totalQuads = 0;
         #endif
 
-        uint count = 0;
-        //Translucency
-        count = counts.x&0xFFFFu;
+        uint count = counts.x & 0xffffu;
         if (count != 0) {
             uint tp = atomicAdd(translucentDrawCount, 1)+TRANSLUCENT_WRITE_BASE;
             translucentCommandData[tp] = drawId;
@@ -139,98 +150,15 @@ void main() {
             totalQuads += count;
             #endif
         }
-        ptr += count;
 
-        //Double sided quads
-        count = (counts.x>>16)&0xFFFFu;
-        if (count != 0) {
-            if (opaqueInBounds) writeCmd(cmdPtr++, drawId, ptr, count);
-            if (renderTemporally) {
-                if (temporalInBounds) writeCmd(tCmdPtr++, drawId, ptr, count);
-            }
+        for (uint i = 0u; i < cmdCnt; ++i) {
+            uvec2 range = ranges[i];
+            if (opaqueInBounds) writeCmd(cmdPtr + i, drawId, range.x, range.y);
+            if (temporalInBounds) writeCmd(tCmdPtr + i, drawId, range.x, range.y);
             #ifdef HAS_STATISTICS
-            totalQuads += count;
+            totalQuads += range.y;
             #endif
         }
-        ptr += count;
-
-        //Down
-        count = (counts.y)&0xFFFFu;
-        if (((msk&(1u<<0))!=0)) {
-            if (opaqueInBounds) writeCmd(cmdPtr++, drawId, ptr, count);
-            if (renderTemporally) {
-                if (temporalInBounds) writeCmd(tCmdPtr++, drawId, ptr, count);
-            }
-            #ifdef HAS_STATISTICS
-            totalQuads += count;
-            #endif
-        }
-        ptr += count;
-
-        //Up
-        count = (counts.y>>16)&0xFFFFu;
-        if ((msk&(1u<<1))!=0) {
-            if (opaqueInBounds) writeCmd(cmdPtr++, drawId, ptr, count);
-            if (renderTemporally) {
-                if (temporalInBounds) writeCmd(tCmdPtr++, drawId, ptr, count);
-            }
-            #ifdef HAS_STATISTICS
-            totalQuads += count;
-            #endif
-        }
-        ptr += count;
-
-        //North
-        count = (counts.z)&0xFFFFu;
-        if ((msk&(1u<<2))!=0) {
-            if (opaqueInBounds) writeCmd(cmdPtr++, drawId, ptr, count);
-            if (renderTemporally) {
-                if (temporalInBounds) writeCmd(tCmdPtr++, drawId, ptr, count);
-            }
-            #ifdef HAS_STATISTICS
-            totalQuads += count;
-            #endif
-        }
-        ptr += count;
-
-        //South
-        count = (counts.z>>16)&0xFFFFu;
-        if ((msk&(1u<<3))!=0) {
-            if (opaqueInBounds) writeCmd(cmdPtr++, drawId, ptr, count);
-            if (renderTemporally) {
-                if (temporalInBounds) writeCmd(tCmdPtr++, drawId, ptr, count);
-            }
-            #ifdef HAS_STATISTICS
-            totalQuads += count;
-            #endif
-        }
-        ptr += count;
-
-        //West
-        count = (counts.w)&0xFFFFu;
-        if ((msk&(1u<<4))!=0) {
-            if (opaqueInBounds) writeCmd(cmdPtr++, drawId, ptr, count);
-            if (renderTemporally) {
-                if (temporalInBounds) writeCmd(tCmdPtr++, drawId, ptr, count);
-            }
-            #ifdef HAS_STATISTICS
-            totalQuads += count;
-            #endif
-        }
-        ptr += count;
-
-        //East
-        count = (counts.w>>16)&0xFFFFu;
-        if ((msk&(1u<<5))!=0) {
-            if (opaqueInBounds) writeCmd(cmdPtr++, drawId, ptr, count);
-            if (renderTemporally) {
-                if (temporalInBounds) writeCmd(tCmdPtr++, drawId, ptr, count);
-            }
-            #ifdef HAS_STATISTICS
-            totalQuads += count;
-            #endif
-        }
-        ptr += count;
 
         #ifdef HAS_STATISTICS
         atomicAdd(quadCounts[detail], totalQuads);

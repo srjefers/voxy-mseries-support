@@ -603,7 +603,7 @@ public class ModelFactory {
         public @Nullable MemoryBuffer biomeUpload;
 
         public void upload(ModelStore store) {//Uploads and resets for reuse
-            this.upload(store.modelBuffer, store.modelColourBuffer, store.textures);
+            this.upload(store.modelBuffer, store.modelColourBuffer, store.atlasForUpload(this.modelId));
         }
 
         public void upload(IGpuBuffer modelBuffer, IGpuBuffer colourBuffer, IGpuTexture atlas) {//Uploads and resets for reuse

@@ -8,6 +8,7 @@ import org.lwjgl.system.MemoryUtil;
 
 //Has a base index buffer of 16380 quads, and also a 1 cube byte index buffer at the end
 public class SharedIndexBuffer {
+    public static final int QUAD_CAPACITY = 16380;
     public static final int CUBE_INDEX_OFFSET = (1<<16)*6*2;
     public static final SharedIndexBuffer INSTANCE = new SharedIndexBuffer();
     public static final SharedIndexBuffer INSTANCE_BYTE = new SharedIndexBuffer(true);
@@ -18,7 +19,7 @@ public class SharedIndexBuffer {
 
     public SharedIndexBuffer() {
         this.indexBuffer = RenderBackendFactory.get().createBuffer((1<<16)*6*2 + 6*2*3);
-        var quadIndexBuff = generateQuadIndicesShort(16380);
+        var quadIndexBuff = generateQuadIndicesShort(QUAD_CAPACITY);
         var cubeBuff = generateCubeIndexBuffer();
 
         long ptr = UploadStream.INSTANCE.upload(this.indexBuffer, 0, this.indexBuffer.size());
