@@ -85,6 +85,7 @@ public class AsyncNodeManager {
     private final GeometryCache geometryCache = new GeometryCache(1L<<32);
 
     private final AtomicInteger workCounter = new AtomicInteger();
+    private int negativeWorkCount;//worker thread only
 
     @SuppressWarnings("FieldMayBeFinal")
     private volatile SyncResults results = null, resultCache1 = new SyncResults(), resultCache2 = new SyncResults();
@@ -367,8 +368,18 @@ public class AsyncNodeManager {
             job.free();
         } while (true);
 
-        if (this.workCounter.addAndGet(-workDone) < 0) {
-            throw new IllegalStateException("Consumed unreserved node work");
+        int remainingWork = this.workCounter.addAndGet(-workDone);
+        if (remainingWork < 0) {
+            // enqueue() reserves the count before it publishes the item, so this is a bookkeeping bug, not
+            // the old add-then-count race. Don't throw: this thread dying stops every LOD update, and with
+            // VOXY_WORKER_RETHROW the next enqueue() rethrows it on the render thread. Log it and clamp to 0;
+            // the queues are still drained, and the next enqueue (0 -> 1) wakes this thread.
+            this.negativeWorkCount++;
+            if (this.negativeWorkCount <= 5 || this.negativeWorkCount % 1000 == 0) {
+                Logger.error("Async node work counter went below zero (" + remainingWork + " after " + workDone
+                        + " items, occurrence " + this.negativeWorkCount + "); resetting it to 0, please report");
+            }
+            this.workCounter.accumulateAndGet(0, Math::max);
         }
 
         if (workDone == 0) {//Nothing happened, which is odd, but just return
