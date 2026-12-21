@@ -4,6 +4,7 @@ import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import me.cortex.voxy.client.core.model.IdNotYetComputedException;
 import me.cortex.voxy.client.core.model.ModelBakerySubsystem;
+import me.cortex.voxy.common.Logger;
 import me.cortex.voxy.common.thread.Service;
 import me.cortex.voxy.common.thread.ServiceManager;
 import me.cortex.voxy.common.util.Pair;
@@ -27,6 +28,9 @@ public class RenderGenerationService {
 
     public static final AtomicInteger MESH_FAILED_COUNTER = new AtomicInteger();
     private static final AtomicInteger COUNTER = new AtomicInteger();
+    /** {@code VOXY_NEAR_FIRST=0} restores the build-queue priority from before PR #66 (LOD level, then
+     *  retries; no distance to the camera). RingTracker reads the same variable for its load order. */
+    private static final boolean NEAR_FIRST = !"0".equals(System.getenv("VOXY_NEAR_FIRST"));
     // Publish both camera coordinates atomically. Never mutate priorities
     // while tasks are inside the heap. Retries use the latest position.
     private volatile long cameraRegion;
@@ -49,6 +53,12 @@ public class RenderGenerationService {
         private void updatePriority(long camera) {
             int unique = COUNTER.incrementAndGet();
             int shift = WorldEngine.MAX_LOD_LAYER - WorldEngine.getLevel(this.position);
+            if (!NEAR_FIRST) {
+                int lvl = Math.min(shift, 3);//Make the 2 highest quality have equal priority
+                this.priority = (((lvl*3L + Math.min(this.attempts, 3))*2 + this.addin) <<32) + Integer.toUnsignedLong(unique);
+                this.addin = 0;
+                return;
+            }
             int dx = Math.abs((WorldEngine.getX(this.position) >> shift) - WorldEngine.getX(camera));
             int dz = Math.abs((WorldEngine.getZ(this.position) >> shift) - WorldEngine.getZ(camera));
             // Keep parents first within each region band, but let local
@@ -97,6 +107,9 @@ public class RenderGenerationService {
     }*/
 
     public RenderGenerationService(WorldEngine world, ModelBakerySubsystem modelBakery, ServiceManager sm, boolean emitMeshlets) {
+        if (!NEAR_FIRST) {
+            Logger.info("VOXY_NEAR_FIRST=0: LOD loading and build order as before PR #66 (no camera distance)");
+        }
         this.emitMeshlets = emitMeshlets;
         this.world = world;
         this.modelBakery = modelBakery;

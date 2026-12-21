@@ -9,6 +9,11 @@ import java.util.Random;
 //Tracks a ring and load/unload positions
 // can process N of these load/unload positions
 public class RingTracker {
+    /** {@code VOXY_NEAR_FIRST=0} restores the order from before PR #66: pending loads, then unloads, in
+     *  hash-map order, instead of loads nearest the centre first. RenderGenerationService reads the same
+     *  variable for its build-queue priority. */
+    private static final boolean NEAR_FIRST = !"0".equals(System.getenv("VOXY_NEAR_FIRST"));
+
     private final Long2ByteOpenHashMap operations = new Long2ByteOpenHashMap(1<<13);
     // Keep operations authoritative so moves and resizes can cancel pending
     // changes. Rebuild the order only when the requested circle changes.
@@ -203,6 +208,11 @@ public class RingTracker {
 
     public int process(int budget, IUpdateConsumer onAdd, IUpdateConsumer onRemove) {
         if (budget <= 0 || this.operations.isEmpty()) return 0;
+        if (!NEAR_FIRST) {
+            int addCount = this.processInMapOrder(budget, (byte) 1, onAdd, onRemove);
+            int removeCount = this.processInMapOrder(budget - addCount, (byte) -1, onAdd, onRemove);
+            return addCount + removeCount;
+        }
         if (this.dirty) rebuildOrder();
         int count = Math.min(budget, this.limit - this.cursor);
         for (int i = 0; i < count; i++) {
@@ -213,6 +223,41 @@ public class RingTracker {
             this.cursor++;
         }
         return count;
+    }
+
+    // The pre-#66 processing, kept for VOXY_NEAR_FIRST=0.
+    private int processInMapOrder(int N, byte targetOp, IUpdateConsumer onAdd, IUpdateConsumer onRemove) {
+        if (N <= 0) {
+            return 0;
+        }
+        var iter = this.operations.long2ByteEntrySet().fastIterator();
+        int processed = 0;
+        while (iter.hasNext() && processed < N) {
+            var entry = iter.next();
+            if (entry.getByteValue()==0) {
+                iter.remove();
+                continue;
+            }
+            byte op = entry.getByteValue();
+            if (op != 1 && op != -1) {
+                throw new IllegalStateException();
+            }
+            if (op != targetOp) {
+                continue;
+            }
+            processed++;
+            boolean isAdd = op == 1;
+            long pos = entry.getLongKey();
+            int x = (int) (pos&0xFFFFFFFFL);
+            int z = (int) ((pos>>>32)&0xFFFFFFFFL);
+            if (isAdd) {
+                onAdd.accept(x, z);
+            } else {
+                onRemove.accept(x, z);
+            }
+            iter.remove();
+        }
+        return processed;
     }
 
     private int[] generateBoundingHalfCircleDistance(int radius) {

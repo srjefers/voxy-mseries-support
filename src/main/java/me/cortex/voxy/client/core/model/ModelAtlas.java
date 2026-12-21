@@ -4,6 +4,7 @@ import me.cortex.voxy.client.core.gpu.BackendType;
 import me.cortex.voxy.client.core.gpu.IGpuTexture;
 import me.cortex.voxy.client.core.gpu.RenderBackend;
 import me.cortex.voxy.client.core.metal.MetalTexture;
+import me.cortex.voxy.common.Logger;
 import org.lwjgl.system.MemoryUtil;
 
 import static org.lwjgl.opengl.GL11C.*;
@@ -15,9 +16,16 @@ final class ModelAtlas {
     private static final int INITIAL_ROWS = 16;
     private static final boolean CLEAR = !"0".equals(System.getenv("VOXY_ATLAS_ZERO_INIT"));
 
+    /** {@code VOXY_ATLAS_GROW=0} (Metal) allocates the whole atlas up front (256 rows, ~0.5 GB with mips),
+     *  as before PR #66, instead of 16 rows that double on demand. */
+    private static final boolean GROW = !"0".equals(System.getenv("VOXY_ATLAS_GROW"));
+
     static IGpuTexture create(RenderBackend backend) {
         boolean metal = backend.getType() == BackendType.METAL;
-        return allocate(backend, metal ? INITIAL_ROWS : 256, null);
+        if (metal && !GROW) {
+            Logger.info("[Metal-ATLAS] VOXY_ATLAS_GROW=0: model atlas allocated at full size (256 rows), as before PR #66");
+        }
+        return allocate(backend, metal && GROW ? INITIAL_ROWS : 256, null);
     }
 
     static IGpuTexture ensureCapacity(RenderBackend backend, IGpuTexture current, int modelId) {
