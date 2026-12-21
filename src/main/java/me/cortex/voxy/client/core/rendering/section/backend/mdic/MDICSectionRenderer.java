@@ -186,10 +186,19 @@ public class MDICSectionRenderer extends AbstractSectionRenderer<MDICViewport, B
         return "1".equals(System.getenv("VOXY_CMDGEN_NOCLAMP"));
     }
 
+    /** {@code VOXY_CMDGEN_MERGE=0} (Metal) stops cmdgen from merging a section's contiguous visible face
+     *  groups into one draw: one draw per face group again, as before PR #66 and as on GL. */
+    private static final boolean CMDGEN_MERGE = !"0".equals(System.getenv("VOXY_CMDGEN_MERGE"));
+
     private java.util.Map<String, String> cmdgenDefines() {
         var m = new java.util.LinkedHashMap<String, String>();
         if (this.backend.getType() == BackendType.METAL) {
-            m.put("VOXY_MERGE_LIMIT", Integer.toString(SharedIndexBuffer.QUAD_CAPACITY));
+            if (CMDGEN_MERGE) {
+                m.put("VOXY_MERGE_LIMIT", Integer.toString(SharedIndexBuffer.QUAD_CAPACITY));
+            }
+            Logger.info("[Metal-LODTEST] cmdgen draw merging " + (CMDGEN_MERGE
+                    ? "ON (up to " + SharedIndexBuffer.QUAD_CAPACITY + " quads per draw); VOXY_CMDGEN_MERGE=0 reverts to one draw per face group"
+                    : "OFF (VOXY_CMDGEN_MERGE=0): one draw per face group"));
         }
         m.put("TRANSLUCENT_WRITE_BASE", "1024");
         m.put("TEMPORAL_OFFSET", Integer.toString(TEMPORAL_OFFSET));
