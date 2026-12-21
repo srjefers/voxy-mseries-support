@@ -697,6 +697,12 @@ dependencies {
     testRuntimeOnly "org.lwjgl:lwjgl-opengl:$lwjglVersion:natives-macos-arm64"
 }
 
+// src/test holds standalone regression checks (JavaExec mains, run by the tasks below), not JUnit tests.
+// Gradle 9 fails `test`, and so `build`, when test classes exist but no test is discovered.
+tasks.named('test') {
+    failOnNoDiscoveredTests = false
+}
+
 def terrainChecks = [
         testLodOcclusionMesh: 'client.core.rendering.LodOcclusionMeshRegressionTest',
         testFluidSurfaceSeam: 'common.world.FluidSurfaceSeamRegressionTest',
@@ -742,12 +748,6 @@ tasks.register('testNearFirst', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'me.cortex.voxy.client.core.rendering.NearFirstRegression'
-}
-
-dependencies {
-    testImplementation 'org.mockito:mockito-core:5.14.2'
-    testRuntimeOnly "org.lwjgl:lwjgl-glfw:$lwjglVersion:natives-macos-arm64"
-    testRuntimeOnly "org.lwjgl:lwjgl-opengl:$lwjglVersion:natives-macos-arm64"
 }
 
 [testTerrainCommands: 'interop.TerrainCommandRegressionTest',
