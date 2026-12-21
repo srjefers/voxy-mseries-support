@@ -12,6 +12,9 @@
 #extension GL_NV_fragment_shader_barycentric: require
 #endif
 
+#ifdef VOXY_LOD_AO
+#extension GL_ARB_gpu_shader_int64 : enable
+#endif
 layout(binding = 0) uniform sampler2D blockModelAtlas;
 layout(binding = 2) uniform sampler2D depthTex;
 
@@ -95,7 +98,78 @@ layout(location = 0) out vec4 outColour;
 
 #endif
 
+#ifdef VOXY_LOD_AO
+// Section occupancy follows the quads in the geometry buffer (RenderDataFactory.OCCUPANCY_WORDS).
+#define QUAD_BUFFER_BINDING 1
+#import <voxy:lod/quad_format.glsl>
+layout(location = 5) in vec3 voxyAoPos;
+layout(location = 6) in flat uint voxyAoBase;
+#endif
+
 #import <voxy:lod/gl46/bindings.glsl>
+
+#ifdef VOXY_LOD_AO
+uint voxyAoWord(uint index) {
+    Quad element = quadData[voxyAoBase - 1u + (index >> 1)];
+#ifdef GL_ARB_gpu_shader_int64
+    return uint(element >> ((index & 1u) * 32u));
+#else
+    return uint((index & 1u) == 0u ? element.x : element.y);
+#endif
+}
+
+// Solid (fully opaque) cell at section-local coordinates; one cell outside a face comes from the stored
+// neighbor layer, edge and corner neighbors read as open.
+bool voxyAoSolid(ivec3 c) {
+    bvec3 low = lessThan(c, ivec3(0)), high = greaterThan(c, ivec3(31));
+    int outside = int(low.x || high.x) + int(low.y || high.y) + int(low.z || high.z);
+    if (outside == 0) return ((voxyAoWord(uint(c.y * 32 + c.z)) >> uint(c.x)) & 1u) != 0u;
+    if (outside > 1 || any(lessThan(c, ivec3(-1))) || any(greaterThan(c, ivec3(32)))) return false;
+    if (low.x || high.x) return ((voxyAoWord(1024u + (high.x ? 32u : 0u) + uint(c.y)) >> uint(c.z)) & 1u) != 0u;
+    if (low.y || high.y) return ((voxyAoWord(1088u + (high.y ? 32u : 0u) + uint(c.z)) >> uint(c.x)) & 1u) != 0u;
+    return ((voxyAoWord(1152u + (high.z ? 32u : 0u) + uint(c.y)) >> uint(c.x)) & 1u) != 0u;
+}
+
+float voxyAoRamp(float blocks) { return clamp(1.0 - blocks, 0.0, 1.0); }
+
+// Vanilla smooth-lighting ambient occlusion: every solid side or corner neighbor in the face's front layer
+// darkens its vertex by 0.2 (both sides solid imply the corner), interpolated across the face. In coarse
+// cells the falloff stays one block wide, as on the vanilla blocks it stands in for.
+float voxyAmbientOcclusion() {
+    if (voxyAoBase == 0u || ((interData.w >> 6) & 1u) == 0u) return 1.0;
+    uint face = interData.w & 7u;
+    float scale = float(1u << ((interData.w >> 3) & 7u));
+    int normalAxis = (face >> 1) == 0u ? 1 : ((face >> 1) == 1u ? 2 : 0);
+    int uAxis = normalAxis == 0 ? 1 : 0;
+    int vAxis = normalAxis == 2 ? 1 : 2;
+    ivec3 normal = ivec3(0); normal[normalAxis] = (face & 1u) == 0u ? -1 : 1;
+    ivec3 U = ivec3(0); U[uAxis] = 1;
+    ivec3 V = ivec3(0); V[vAxis] = 1;
+    ivec3 front = ivec3(floor(voxyAoPos + vec3(normal) * 0.5));
+    float fu = fract(voxyAoPos[uAxis]), fv = fract(voxyAoPos[vAxis]);
+    float lu = voxyAoRamp(fu * scale), hu = voxyAoRamp((1.0 - fu) * scale);
+    float lv = voxyAoRamp(fv * scale), hv = voxyAoRamp((1.0 - fv) * scale);
+    // Neighbors whose weight is zero cannot darken this pixel, so they are not read: in coarse cells only
+    // the nearest side per axis (and their corner) is within one block, and cell centers read nothing.
+    if (lu + hu + lv + hv == 0.0) return 1.0;
+    bool sLu = lu > 0.0 && voxyAoSolid(front - U), sHu = hu > 0.0 && voxyAoSolid(front + U);
+    bool sLv = lv > 0.0 && voxyAoSolid(front - V), sHv = hv > 0.0 && voxyAoSolid(front + V);
+    float dark = float(sLu) * lu + float(sHu) * hu + float(sLv) * lv + float(sHv) * hv;
+    dark += float(lu * lv > 0.0 && ((sLu && sLv) || voxyAoSolid(front - U - V))) * lu * lv;
+    dark += float(hu * lv > 0.0 && ((sHu && sLv) || voxyAoSolid(front + U - V))) * hu * lv;
+    dark += float(lu * hv > 0.0 && ((sLu && sHv) || voxyAoSolid(front - U + V))) * lu * hv;
+    dark += float(hu * hv > 0.0 && ((sHu && sHv) || voxyAoSolid(front + U + V))) * hu * hv;
+    float ao = 1.0 - 0.2 * dark;
+    // Top faces have U along X. Reuse the two side samples for a one-block
+    // contact shadow without a shadow map or another occupancy lookup.
+    if (face == 1u && voxyLodParams2.y != 0.0) {
+        float sun = voxyLodParams2.y * float((interData.w >> 21) & 15u) / 15.0;
+        float wall = sun < 0.0 ? float(sLu) * lu : float(sHu) * hu;
+        ao *= 1.0 - 0.2 * abs(sun) * wall;
+    }
+    return ao;
+}
+#endif
 
 vec4 uint2vec4RGBA(uint colour) {
     return vec4((uvec4(colour)>>uvec4(24,16,8,0))&uvec4(0xFF))/255.0;
@@ -389,8 +463,9 @@ void main() {
 #ifdef VOXY_LOD_PLANT_EDGEFADE
     // Taken here, before the gl_HelperInvocation early return below, so the
     // derivatives are defined (see the plant edge test in the cutout block).
-    vec2 voxyTexDx = dFdx(texPos);
-    vec2 voxyTexDy = dFdy(texPos);
+    // Use unwrapped face coordinates so atlas growth cannot change edge visibility.
+    vec2 voxyTexDx = dFdx(uv);
+    vec2 voxyTexDy = dFdy(uv);
 #endif
 
 #ifdef VOXY_NO_ATLAS
@@ -646,6 +721,9 @@ void main() {
     outColour = colour;
 #else
     colour = computeColour(texPos, colour);
+    #ifdef VOXY_LOD_AO
+    colour.rgb *= voxyAmbientOcclusion();
+    #endif
     outColour = colour;
     #ifdef VOXY_FORCE_OPAQUE_ALPHA
     // Metal composites the IOSurface back into Minecraft's main render target.

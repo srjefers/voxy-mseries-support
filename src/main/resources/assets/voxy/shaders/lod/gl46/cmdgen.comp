@@ -86,8 +86,14 @@ void main() {
         ivec3 relative = ipos-(baseSectionPos>>detail);
         uint drawId = gl_GlobalInvocationID.x;
 
-        positionBuffer[drawId] = extractRawPos(meta);
         uvec4 counts = meta.b;
+        {
+            // Solid-block occupancy (LOD ambient occlusion) follows the section's quads when AABB bit 30 is set.
+            uvec4 lo = counts & 0xFFFFu, hi = counts >> 16;
+            uint quadTotal = lo.x + lo.y + lo.z + lo.w + hi.x + hi.y + hi.z + hi.w;
+            uint occupancy = ((meta.a.z >> 30) & 1u) != 0u ? ptr + quadTotal + 1u : 0u;
+            positionBuffer[drawId] = uvec4(extractRawPos(meta), occupancy, 0u);
+        }
 
         // Storage order is translucent, double-sided, down/up, north/south, west/east.
         // All groups use the same drawId. A culled nonempty group leaves a gap

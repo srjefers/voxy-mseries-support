@@ -93,6 +93,36 @@ public class Mapper {
         return Integer.toUnsignedLong(light&0xFF)<<56;
     }
 
+    /**
+     * Bits 0..3 of a fluid-containing voxel: blocks of non-fluid space between the top of the
+     * voxel's (2^lvl block) cell and the physical fluid surface inside it. Always 0 at level 0 and in
+     * data written before this field existed, which keeps the previous full-cell surface.
+     */
+    public static final long FLUID_SURFACE_GAP_MASK = 0xFL;
+    public static final int MAX_FLUID_SURFACE_GAP = 15;
+    /** Bit 4: the mipper recorded the surface. Coarse fluid without it predates surface data or was written directly. */
+    public static final long FLUID_SURFACE_KNOWN = 1L<<4;
+
+    public static boolean hasKnownFluidSurface(long id) {
+        return (id&FLUID_SURFACE_KNOWN) != 0;
+    }
+
+    public static int getFluidSurfaceGap(long id) {
+        return (int) (id&FLUID_SURFACE_GAP_MASK);
+    }
+
+    public static long withFluidSurfaceGap(long id, int gap) {
+        return (id&~(FLUID_SURFACE_GAP_MASK|FLUID_SURFACE_KNOWN))|Math.min(Math.max(gap, 0), MAX_FLUID_SURFACE_GAP)|FLUID_SURFACE_KNOWN;
+    }
+
+    public boolean hasFluid(long id) {
+        return !isAir(id) && this.blockId2stateEntry.get(getBlockId(id)).hasFluid;
+    }
+
+    public boolean isWater(long id) {
+        return !isAir(id) && this.blockId2stateEntry.get(getBlockId(id)).isWater;
+    }
+
     public void setStateCallback(Consumer<StateEntry> stateCallback) {
         this.newStateCallback = stateCallback;
     }
@@ -390,6 +420,8 @@ public class Mapper {
         public final int id;
         public final BlockState state;
         public final int opacity;
+        public final boolean hasFluid;
+        public final boolean isWater;
         /** Metal surface mip (H13/H20, {@link Mipper}): {@link #SURFACE_FLUID_ICE}, {@link #SURFACE_SNOW_LAYER}, {@link #SURFACE_LEAVES} or 0. */
         public final byte surfaceKind;
         /** snowy=true (grass, podzol, mycelium under snow): the Metal surface mip keeps it under a snow layer. */
@@ -403,6 +435,8 @@ public class Mapper {
             } else {
                 this.opacity = state.getLightBlock();
             }
+            this.hasFluid = !state.getFluidState().isEmpty();
+            this.isWater = state.getFluidState().getType().isSame(net.minecraft.world.level.material.Fluids.WATER);
             this.surfaceKind = surfaceKindOf(state);
             this.snowy = state.hasProperty(BlockStateProperties.SNOWY) && state.getValue(BlockStateProperties.SNOWY);
         }
